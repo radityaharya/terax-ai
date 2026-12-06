@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { setShortcutRecording } from "@/modules/settings/shortcutRecording";
 import { setShortcuts } from "@/modules/settings/store";
 import {
   getBindingTokens,
@@ -29,6 +30,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useMemo, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingsGroup } from "../components/SettingRow";
 
 export function ShortcutsSection() {
   const userShortcuts = usePreferencesStore((s) => s.shortcuts);
@@ -71,26 +73,26 @@ export function ShortcutsSection() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <SectionHeader
-          title="Shortcuts"
-          description="View and customize keyboard shortcuts."
-        />
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 gap-1.5 px-2.5 text-[11px]"
-          onClick={() => setResetDialogOpen(true)}
-        >
-          <HugeiconsIcon
-            icon={ArrowTurnBackwardIcon}
-            size={12}
-            strokeWidth={2}
-          />
-          Reset All
-        </Button>
-      </div>
+    <div className="flex flex-col gap-7">
+      <SectionHeader
+        title="Shortcuts"
+        description="View and customize keyboard shortcuts."
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1.5 px-2.5 text-[12px]"
+            onClick={() => setResetDialogOpen(true)}
+          >
+            <HugeiconsIcon
+              icon={ArrowTurnBackwardIcon}
+              size={12}
+              strokeWidth={2}
+            />
+            Reset All
+          </Button>
+        }
+      />
 
       <div className="relative">
         <HugeiconsIcon
@@ -103,36 +105,31 @@ export function ShortcutsSection() {
           placeholder="Search shortcuts..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="h-9 pl-9 text-[12.5px]"
+          className="h-9 pl-9 text-[13px]"
         />
       </div>
 
-      <div className="flex flex-col gap-8">
+      <div className="flex flex-col gap-7">
         {SHORTCUT_GROUPS.map((group) => {
           const items = filteredShortcuts.filter((s) => s.group === group);
           if (items.length === 0) return null;
 
           return (
-            <div key={group} className="flex flex-col gap-3">
-              <h3 className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-                {group}
-              </h3>
-              <div className="flex flex-col divide-y divide-border/40 rounded-lg border border-border/60 bg-card/40 overflow-hidden">
-                {items.map((s) => (
-                  <ShortcutRow
-                    key={s.id}
-                    shortcut={s}
-                    isRecording={recordingId === s.id}
-                    onStartRecording={() => setRecordingId(s.id)}
-                    onStopRecording={() => setRecordingId(null)}
-                    onRecord={(b) => onRecord(s.id, b)}
-                    onClear={() => onClear(s.id)}
-                    onReset={() => onResetShortcut(s.id)}
-                    userBindings={userShortcuts[s.id]}
-                  />
-                ))}
-              </div>
-            </div>
+            <SettingsGroup key={group} title={group}>
+              {items.map((s) => (
+                <ShortcutRow
+                  key={s.id}
+                  shortcut={s}
+                  isRecording={recordingId === s.id}
+                  onStartRecording={() => setRecordingId(s.id)}
+                  onStopRecording={() => setRecordingId(null)}
+                  onRecord={(b) => onRecord(s.id, b)}
+                  onClear={() => onClear(s.id)}
+                  onReset={() => onResetShortcut(s.id)}
+                  userBindings={userShortcuts[s.id]}
+                />
+              ))}
+            </SettingsGroup>
           );
         })}
       </div>
@@ -186,9 +183,9 @@ function ShortcutRow({
   const hasBindings = bindings && bindings.length > 0;
 
   return (
-    <div className="group flex items-center justify-between px-3 py-2.5 transition-colors hover:bg-muted/30">
+    <div className="group flex items-center justify-between px-4 py-2.5 transition-colors hover:bg-muted/30">
       <div className="flex flex-col gap-0.5">
-        <span className="text-[12.5px] font-medium">{shortcut.label}</span>
+        <span className="text-[13px] font-medium">{shortcut.label}</span>
       </div>
 
       <div className="flex items-center gap-2">
@@ -212,7 +209,7 @@ function ShortcutRow({
                   ))}
                 </KbdGroup>
               ) : (
-                <span className="text-[11px] text-muted-foreground italic">
+                <span className="text-[12px] text-muted-foreground italic">
                   Unassigned
                 </span>
               )}
@@ -260,6 +257,11 @@ function Recorder({
     alt: false,
     meta: false,
   });
+
+  useEffect(() => {
+    setShortcutRecording(true);
+    return () => setShortcutRecording(false);
+  }, []);
 
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
@@ -320,7 +322,7 @@ function Recorder({
   }, [onRecord, onCancel]);
 
   return (
-    <div className="flex items-center gap-2 rounded bg-accent/50 px-2 py-1 text-[11px] ring-1 ring-accent">
+    <div className="flex items-center gap-2 rounded-md bg-accent/50 px-2 py-1 text-[12px] ring-1 ring-accent">
       <span className="animate-pulse font-medium">Recording...</span>
       <span className="text-muted-foreground">(Esc to cancel)</span>
     </div>

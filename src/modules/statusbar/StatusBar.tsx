@@ -5,10 +5,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useChatStore } from "@/modules/ai";
 import { AgentStatusPill } from "@/modules/ai/components/AgentStatusPill";
-import {
-  AiOpenButton,
-  AiStatusBarControls,
-} from "@/modules/ai/components/AiStatusBarControls";
+import { AiStatusBarControls } from "@/modules/ai/components/AiStatusBarControls";
 import { LspStatusPill } from "@/modules/lsp";
 import type { WorkspaceEnv } from "@/modules/workspace";
 import { IncognitoIcon } from "@hugeicons/core-free-icons";
@@ -23,11 +20,8 @@ type Props = {
   home: string | null;
   onCd: (path: string) => void;
   onWorkspaceChange: (env: WorkspaceEnv) => void;
-  onOpenMini: () => void;
-  /** Opens the panel, or Settings > Models when no API key is loaded. */
-  onOpenAi: () => void;
-  /** Only rendered when the AI panel is open and a key is loaded. */
-  hasComposer: boolean;
+  onManageHosts?: () => void;
+  onToggleAgent: () => void;
   privateActive: boolean;
 };
 
@@ -37,17 +31,19 @@ export function StatusBar({
   home,
   onCd,
   onWorkspaceChange,
-  onOpenMini,
-  onOpenAi,
-  hasComposer,
+  onManageHosts,
+  onToggleAgent,
   privateActive,
 }: Props) {
   const panelOpen = useChatStore((s) => s.panelOpen);
 
   return (
-    <footer className="flex h-8 shrink-0 items-center justify-between gap-3 pl-3 pr-4 text-[11px]">
+    <footer className="flex h-8 shrink-0 items-center justify-between gap-3 border-t border-border pl-3 pr-3 text-[11px]">
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <WorkspaceEnvSelector onSelect={onWorkspaceChange} />
+        <WorkspaceEnvSelector
+          onSelect={onWorkspaceChange}
+          onManageHosts={onManageHosts}
+        />
         <CwdBreadcrumb cwd={cwd} filePath={filePath} home={home} onCd={onCd} />
         <LspStatusPill filePath={filePath ?? null} />
         <DiagnosticsBadge filePath={filePath ?? null} />
@@ -70,12 +66,8 @@ export function StatusBar({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
-        <AgentStatusPill onClick={onOpenMini} />
-        {panelOpen && hasComposer ? (
-          <AiStatusBarControls />
-        ) : (
-          <AiOpenButton onOpen={onOpenAi} />
-        )}
+        <AgentStatusPill onClick={onToggleAgent} />
+        <AiStatusBarControls open={panelOpen} onToggle={onToggleAgent} />
       </div>
     </footer>
   );

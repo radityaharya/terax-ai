@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useWorkspaceEnvStore } from "@/modules/workspace";
 import {
@@ -8,12 +9,11 @@ import {
   PencilEdit02Icon,
   PlusSignIcon,
   Refresh01Icon,
-  ServerStack03Icon,
-  ZapIcon,
+  SearchIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useMemo, useState } from "react";
-import { resolveHostColor } from "./lib/hostColor";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { HostAvatar, HostIdentity, hostMeta } from "./HostGlyph";
 import {
   type ConnectionStatus,
   deleteHost,
@@ -32,25 +32,6 @@ type Props = {
   onShowHostKey: (host: SshHost) => void;
   onShowAuth: (host: SshHost, next: string, message: string) => void;
 };
-
-function statusDot(status: ConnectionStatus | undefined): {
-  className: string;
-  label: string;
-} {
-  switch (status?.state) {
-    case "online":
-      return { className: "bg-emerald-500", label: "Connected" };
-    case "checking":
-      return { className: "bg-amber-400 animate-pulse", label: "Checking" };
-    case "needs-auth":
-    case "host-key":
-      return { className: "bg-amber-400", label: "Needs attention" };
-    case "offline":
-      return { className: "bg-destructive", label: "Offline" };
-    default:
-      return { className: "bg-muted-foreground/40", label: "Unknown" };
-  }
-}
 
 export function HostsPanel({
   onConnect,
@@ -74,22 +55,35 @@ export function HostsPanel({
   }, []);
 
   const activeHostId = env.kind === "ssh" ? env.hostId : null;
+  const query = filter.trim().toLowerCase();
 
-  const filtered = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return hosts;
-    return hosts.filter(
-      (h) =>
-        h.alias.toLowerCase().includes(q) ||
-        h.hostname.toLowerCase().includes(q) ||
-        h.user.toLowerCase().includes(q),
+  const { connected, saved } = useMemo(() => {
+    const matches = query
+      ? hosts.filter(
+          (h) =>
+            h.alias.toLowerCase().includes(query) ||
+            h.hostname.toLowerCase().includes(query) ||
+            h.user.toLowerCase().includes(query),
+        )
+      : hosts;
+    return {
+      connected: matches.filter((h) => connections[h.id]?.state === "online"),
+      saved: matches.filter((h) => connections[h.id]?.state !== "online"),
+    };
+  }, [hosts, connections, query]);
+
+  const unimported = useMemo(() => {
+    const rest = imported.filter(
+      (i) => !hosts.some((h) => h.alias === i.alias),
     );
-  }, [hosts, filter]);
-
-  const unimported = useMemo(
-    () => imported.filter((i) => !hosts.some((h) => h.alias === i.alias)),
-    [imported, hosts],
-  );
+    if (!query) return rest;
+    return rest.filter(
+      (i) =>
+        i.alias.toLowerCase().includes(query) ||
+        (i.hostname ?? "").toLowerCase().includes(query) ||
+        (i.user ?? "").toLowerCase().includes(query),
+    );
+  }, [imported, hosts, query]);
 
   const handleRowClick = async (host: SshHost) => {
     const existing = connections[host.id];
@@ -104,104 +98,178 @@ export function HostsPanel({
       onShowAuth(host, status.next, status.message);
   };
 
+  const renderRow = (host: SshHost) => (
+    <HostRow
+      key={host.id}
+      host={host}
+      status={connections[host.id]}
+      active={host.id === activeHostId}
+      confirmingDelete={confirmDelete === host.id}
+      onClick={() => void handleRowClick(host)}
+      onDisconnect={() => disconnectHost(host.id)}
+      onEdit={() => onEdit(host)}
+      onDelete={() => setConfirmDelete(host.id)}
+      onConfirmDelete={() => {
+        setConfirmDelete(null);
+        void deleteHost(host.id);
+      }}
+      onCancelDelete={() => setConfirmDelete(null)}
+    />
+  );
+
+  const showImported = importedLoaded && unimported.length > 0;
+  const nothingVisible =
+    connected.length === 0 && saved.length === 0 && !showImported;
+
+  let body: ReactNode;
+  if (loading && hosts.length === 0) {
+    body = <EmptyNote text="Loading hosts…" />;
+  } else if (error && hosts.length === 0) {
+    body = <EmptyNote text={error} />;
+  } else if (nothingVisible && query) {
+    body = <EmptyNote text={`No hosts match “${filter.trim()}”`} />;
+  } else if (nothingVisible) {
+    body = (
+      <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+        <p className="text-[13px] text-muted-foreground">No SSH hosts yet</p>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => onEdit(null)}
+        >
+          <HugeiconsIcon icon={PlusSignIcon} size={13} strokeWidth={2} />
+          Add host
+        </Button>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {connected.length > 0 && (
+          <HostGroup
+            storageKey="terax.hosts.group.connected"
+            label="Connected"
+            count={connected.length}
+            forceOpen={query !== ""}
+          >
+            {connected.map(renderRow)}
+          </HostGroup>
+        )}
+        {saved.length > 0 && (
+          <HostGroup
+            storageKey="terax.hosts.group.saved"
+            label="Saved hosts"
+            count={saved.length}
+            forceOpen={query !== ""}
+          >
+            {saved.map(renderRow)}
+          </HostGroup>
+        )}
+        {showImported && (
+          <HostGroup
+            storageKey={SSH_CONFIG_COLLAPSED_KEY}
+            label="From ~/.ssh/config"
+            count={unimported.length}
+            defaultCollapsed
+            forceOpen={query !== ""}
+          >
+            <ImportedRows
+              hosts={unimported}
+              onImport={() => void refreshHosts()}
+            />
+          </HostGroup>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader
-        title="Hosts"
         onAdd={() => onEdit(null)}
         onRefresh={() => {
           void refreshHosts();
           void refreshImported();
         }}
       />
-      <div className="shrink-0 px-2 pb-1.5">
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="Filter hosts"
-          className="h-7 w-full rounded-md border border-border/60 bg-background px-2 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
-        />
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-        {loading && hosts.length === 0 ? (
-          <EmptyNote text="Loading hosts..." />
-        ) : error && hosts.length === 0 ? (
-          <EmptyNote text={error} />
-        ) : filtered.length === 0 && !filter ? (
-          <EmptyNote text="No SSH hosts yet. Add one to get started." />
-        ) : filtered.length === 0 ? (
-          <EmptyNote text="No hosts match the filter." />
-        ) : (
-          filtered.map((host) => (
-            <HostRow
-              key={host.id}
-              host={host}
-              status={connections[host.id]}
-              active={host.id === activeHostId}
-              confirmingDelete={confirmDelete === host.id}
-              onClick={() => void handleRowClick(host)}
-              onDisconnect={() => disconnectHost(host.id)}
-              onEdit={() => onEdit(host)}
-              onDelete={() => setConfirmDelete(host.id)}
-              onConfirmDelete={() => {
-                setConfirmDelete(null);
-                void deleteHost(host.id);
-              }}
-              onCancelDelete={() => setConfirmDelete(null)}
-            />
-          ))
-        )}
-        {importedLoaded && unimported.length > 0 && (
-          <ImportedSection
-            hosts={unimported}
-            onImport={() => void refreshHosts()}
+      <div className="shrink-0 px-3 pb-2">
+        <div className="relative">
+          <HugeiconsIcon
+            icon={SearchIcon}
+            size={14}
+            strokeWidth={1.75}
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
           />
-        )}
+          <input
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && filter) {
+                e.preventDefault();
+                setFilter("");
+              }
+            }}
+            placeholder="Search hosts"
+            aria-label="Search hosts"
+            spellCheck={false}
+            className="h-8 w-full rounded-md border border-transparent bg-muted/50 pl-8 pr-2 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus:border-ring/40 focus:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/20"
+          />
+        </div>
       </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">{body}</div>
     </div>
   );
 }
 
 function PanelHeader({
-  title,
   onAdd,
   onRefresh,
 }: {
-  title: string;
   onAdd: () => void;
   onRefresh: () => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between px-2.5 pb-1.5 pt-2">
-      <span className="text-xs font-semibold text-foreground">{title}</span>
+    <div className="flex h-11 shrink-0 items-center justify-between pl-4 pr-3">
+      <span className="text-[13px] font-semibold text-foreground">Hosts</span>
       <div className="flex items-center gap-0.5">
-        <HeaderButton label="Refresh hosts" onClick={onRefresh}>
-          <HugeiconsIcon icon={Refresh01Icon} size={13} strokeWidth={1.75} />
-        </HeaderButton>
-        <HeaderButton label="Add host" onClick={onAdd}>
-          <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.75} />
-        </HeaderButton>
+        <IconButton label="Refresh hosts" onClick={onRefresh}>
+          <HugeiconsIcon icon={Refresh01Icon} size={14} strokeWidth={1.75} />
+        </IconButton>
+        <IconButton label="Add host" onClick={onAdd}>
+          <HugeiconsIcon icon={PlusSignIcon} size={15} strokeWidth={1.75} />
+        </IconButton>
       </div>
     </div>
   );
 }
 
-function HeaderButton({
+function IconButton({
   label,
   onClick,
+  stopPropagation = false,
+  className,
   children,
 }: {
   label: string;
   onClick: () => void;
-  children: React.ReactNode;
+  stopPropagation?: boolean;
+  className?: string;
+  children: ReactNode;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
-      onClick={onClick}
-      className="flex size-6 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
+      onClick={(e) => {
+        if (stopPropagation) e.stopPropagation();
+        onClick();
+      }}
+      className={cn(
+        "flex size-6 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40",
+        className,
+      )}
     >
       {children}
     </button>
@@ -210,9 +278,73 @@ function HeaderButton({
 
 function EmptyNote({ text }: { text: string }) {
   return (
-    <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/70">
+    <div className="px-3 py-10 text-center text-[13px] text-muted-foreground">
       {text}
     </div>
+  );
+}
+
+function readFlag(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v === "1";
+  } catch {
+    return fallback;
+  }
+}
+
+function HostGroup({
+  storageKey,
+  label,
+  count,
+  defaultCollapsed = false,
+  forceOpen,
+  children,
+}: {
+  storageKey: string;
+  label: string;
+  count: number;
+  defaultCollapsed?: boolean;
+  /** An active search overrides the persisted collapse so matches stay visible. */
+  forceOpen: boolean;
+  children: ReactNode;
+}) {
+  const [collapsed, setCollapsed] = useState(() =>
+    readFlag(storageKey, defaultCollapsed),
+  );
+  const toggle = () => {
+    setCollapsed((v) => {
+      try {
+        localStorage.setItem(storageKey, v ? "0" : "1");
+      } catch {}
+      return !v;
+    });
+  };
+  const open = forceOpen || !collapsed;
+  return (
+    <section className="mb-2">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="group/header flex h-7 w-full items-center gap-1 rounded-md px-2 text-left text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <span className="truncate">{label}</span>
+        <HugeiconsIcon
+          icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+          size={12}
+          strokeWidth={2}
+          className={cn(
+            "shrink-0 transition-opacity group-hover/header:opacity-100 group-focus-visible/header:opacity-100",
+            open ? "opacity-0" : "opacity-100",
+          )}
+        />
+        <span className="ml-auto pl-2 font-normal tabular-nums text-muted-foreground/80">
+          {count}
+        </span>
+      </button>
+      {open && <div className="flex flex-col gap-px">{children}</div>}
+    </section>
   );
 }
 
@@ -239,14 +371,32 @@ function HostRow({
   onCancelDelete: () => void;
   onDisconnect: () => void;
 }) {
-  const dot = statusDot(status);
-  const target = `${host.user}@${host.hostname}${host.port === 22 ? "" : `:${host.port}`}`;
-  const detail =
-    status?.state === "online"
-      ? status.home
-      : status?.state === "offline" || status?.state === "needs-auth"
-        ? status.message
-        : target;
+  const problem =
+    status?.state === "offline" ||
+    status?.state === "needs-auth" ||
+    status?.state === "host-key"
+      ? status
+      : null;
+  const meta = hostMeta(host);
+  let subtitle: ReactNode = meta;
+  if (confirmingDelete) {
+    subtitle = <span className="text-destructive">Delete this host?</span>;
+  } else if (problem) {
+    subtitle = (
+      <span
+        title={problem.message}
+        className={
+          problem.state === "offline"
+            ? "text-destructive/80"
+            : "text-amber-600 dark:text-amber-400"
+        }
+      >
+        {problem.message}
+      </span>
+    );
+  }
+  const home = status?.state === "online" && status.home ? status.home : null;
+
   return (
     // biome-ignore lint/a11y/useSemanticElements: row hosts nested buttons, cannot be a <button>
     <div
@@ -254,7 +404,7 @@ function HostRow({
       tabIndex={0}
       title={
         status?.state === "online"
-          ? `Open another terminal on ${host.alias}`
+          ? `Open another terminal on ${host.alias}${home ? ` (${home})` : ""}`
           : `Connect to ${host.alias}`
       }
       onClick={confirmingDelete ? undefined : onClick}
@@ -265,41 +415,18 @@ function HostRow({
         }
       }}
       className={cn(
-        "group relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40",
-        active ? "bg-accent" : "hover:bg-accent/50",
+        "group relative flex h-11 cursor-pointer select-none items-center gap-2.5 rounded-md px-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40",
+        active ? "bg-accent" : "hover:bg-accent/60",
       )}
     >
-      <span
-        role="img"
-        aria-label={dot.label}
-        title={dot.label}
-        className={cn("size-2 shrink-0 rounded-full", dot.className)}
+      <HostIdentity
+        host={host}
+        status={status}
+        subtitle={subtitle}
+        ringClassName={
+          active ? "ring-accent" : "ring-sidebar group-hover:ring-accent/60"
+        }
       />
-      <HugeiconsIcon
-        icon={ServerStack03Icon}
-        size={14}
-        strokeWidth={1.75}
-        className="shrink-0"
-        style={{ color: resolveHostColor(host) }}
-      />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-1 truncate text-[12px] font-medium leading-tight">
-          <span className="truncate">{host.alias}</span>
-          {host.irohEndpointId && (
-            <span title="P2P fallback enabled" className="shrink-0">
-              <HugeiconsIcon
-                icon={ZapIcon}
-                size={11}
-                strokeWidth={1.75}
-                className="text-muted-foreground/60"
-              />
-            </span>
-          )}
-        </span>
-        <span className="truncate text-[10px] leading-tight text-muted-foreground/60">
-          {confirmingDelete ? "Delete this host?" : detail}
-        </span>
-      </span>
       {confirmingDelete ? (
         <span className="flex shrink-0 items-center gap-1">
           <button
@@ -308,7 +435,7 @@ function HostRow({
               e.stopPropagation();
               onConfirmDelete();
             }}
-            className="rounded px-1.5 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/10"
+            className="h-6 rounded-md px-2 text-xs font-medium text-destructive outline-none transition-colors hover:bg-destructive/10 focus-visible:ring-2 focus-visible:ring-destructive/40"
           >
             Delete
           </button>
@@ -318,70 +445,41 @@ function HostRow({
               e.stopPropagation();
               onCancelDelete();
             }}
-            className="rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-accent"
+            className="h-6 rounded-md px-2 text-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             Keep
           </button>
         </span>
       ) : (
-        <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+        <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
           {status?.state === "online" && (
-            <RowButton label="Disconnect host" onClick={onDisconnect}>
+            <IconButton
+              label="Disconnect host"
+              onClick={onDisconnect}
+              stopPropagation
+            >
               <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.75} />
-            </RowButton>
+            </IconButton>
           )}
-          <RowButton label="Edit host" onClick={onEdit}>
+          <IconButton label="Edit host" onClick={onEdit} stopPropagation>
             <HugeiconsIcon
               icon={PencilEdit02Icon}
               size={13}
               strokeWidth={1.75}
             />
-          </RowButton>
-          <RowButton label="Delete host" onClick={onDelete}>
+          </IconButton>
+          <IconButton label="Delete host" onClick={onDelete} stopPropagation>
             <HugeiconsIcon icon={Delete02Icon} size={13} strokeWidth={1.75} />
-          </RowButton>
+          </IconButton>
         </span>
       )}
     </div>
   );
 }
 
-function RowButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-    >
-      {children}
-    </button>
-  );
-}
-
 const SSH_CONFIG_COLLAPSED_KEY = "terax.hosts.sshConfigCollapsed";
 
-function readSshConfigCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SSH_CONFIG_COLLAPSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function ImportedSection({
+function ImportedRows({
   hosts,
   onImport,
 }: {
@@ -389,75 +487,44 @@ function ImportedSection({
   onImport: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(readSshConfigCollapsed);
-  const toggle = () => {
-    setCollapsed((v) => {
-      try {
-        localStorage.setItem(SSH_CONFIG_COLLAPSED_KEY, v ? "0" : "1");
-      } catch {}
-      return !v;
-    });
-  };
   return (
-    <div className="mt-2 border-t border-border/60 pt-1.5">
-      <button
-        type="button"
-        onClick={toggle}
-        aria-expanded={!collapsed}
-        title={
-          collapsed ? "Expand ssh-config hosts" : "Collapse ssh-config hosts"
-        }
-        className="flex w-full items-center gap-1 rounded px-2 pb-1 text-left text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/60 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
-      >
-        <HugeiconsIcon
-          icon={collapsed ? ArrowRight01Icon : ArrowDown01Icon}
-          size={12}
-          strokeWidth={2}
-          className="shrink-0"
-        />
-        <span className="flex-1 truncate">From ~/.ssh/config</span>
-        <span className="font-normal normal-case tracking-normal text-muted-foreground/50">
-          {hosts.length}
-        </span>
-      </button>
-      {!collapsed &&
-        hosts.map((h) => (
-          <button
-            key={h.alias}
-            type="button"
-            disabled={busy !== null}
-            onClick={() => {
-              setBusy(h.alias);
-              importOne(h.alias).finally(() => {
-                setBusy(null);
-                onImport();
-              });
-            }}
-            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/50 disabled:opacity-50"
-          >
-            <HugeiconsIcon
-              icon={ServerStack03Icon}
-              size={13}
-              strokeWidth={1.75}
-              className="shrink-0 text-muted-foreground/60"
-            />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12px]">{h.alias}</span>
-              <span className="block truncate text-[10px] text-muted-foreground/60">
-                {busy === h.alias ? "Importing..." : targetOf(h)}
-              </span>
+    <>
+      {hosts.map((h) => (
+        <button
+          key={h.alias}
+          type="button"
+          disabled={busy !== null}
+          title={`Import ${h.alias}`}
+          onClick={() => {
+            setBusy(h.alias);
+            importOne(h.alias).finally(() => {
+              setBusy(null);
+              onImport();
+            });
+          }}
+          className="group flex h-11 w-full items-center gap-2.5 rounded-md px-2 text-left outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+        >
+          <HostAvatar
+            host={{ alias: h.alias }}
+            muted
+            ringClassName="ring-sidebar group-hover:ring-accent/60"
+          />
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="truncate text-[13px] font-medium leading-[18px]">
+              {h.alias}
             </span>
-          </button>
-        ))}
-    </div>
+            <span className="truncate text-xs leading-4 text-muted-foreground">
+              {busy === h.alias ? "Importing…" : hostMeta(h)}
+            </span>
+          </span>
+          <span className="hidden shrink-0 items-center gap-1 text-xs text-muted-foreground group-hover:flex group-focus-visible:flex">
+            <HugeiconsIcon icon={PlusSignIcon} size={12} strokeWidth={2} />
+            Import
+          </span>
+        </button>
+      ))}
+    </>
   );
-}
-
-function targetOf(h: ImportedHost): string {
-  const user = h.user ? `${h.user}@` : "";
-  const host = h.hostname ?? h.alias;
-  const port = h.port && h.port !== 22 ? `:${h.port}` : "";
-  return `${user}${host}${port}`;
 }
 
 async function importOne(alias: string): Promise<void> {

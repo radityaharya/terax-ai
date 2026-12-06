@@ -24,10 +24,10 @@ import {
   Cancel01Icon,
   Delete02Icon,
   FilterIcon,
+  Key01Icon,
   TerminalIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import type { PresenceState } from "@/lib/usePresence";
 import { useEffect, useMemo } from "react";
 import {
   computeCost,
@@ -36,15 +36,12 @@ import {
   modelIdForSelection,
 } from "../config";
 import { useEndpointCatalog } from "../lib/endpointCatalog";
-import type { ResizeDir } from "../lib/miniWindowGeometry";
 import type { SessionMeta } from "../lib/sessions";
-import { useMiniWindowGeometry } from "../lib/useMiniWindowGeometry";
-import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
 import { getOrCreateChat } from "../store/chatRuntime";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { usePlanStore } from "../store/planStore";
-import { AgentSwitcher } from "./AgentSwitcher";
+import { AgentComposer } from "./AgentComposer";
 import { AiChatView } from "./AiChat";
 import { PlanDiffReview } from "./PlanDiffReview";
 import { TodoStrip } from "./TodoStrip";
@@ -70,113 +67,80 @@ const SUGGESTIONS = [
   },
 ];
 
-export function AiMiniWindow({ state }: { state: PresenceState }) {
-  const closeMini = useChatStore((s) => s.closeMini);
-  const sessionId = useChatStore((s) => s.activeSessionId);
-  const openPanel = useChatStore((s) => s.openPanel);
-  const expandToPanel = () => {
-    closeMini();
-    openPanel();
-  };
+type AgentPanelProps = {
+  hasComposer: boolean;
+  onConnect: () => void;
+};
 
-  const { ref, onHeaderPointerDown, startResize } = useMiniWindowGeometry();
+export function AgentPanel({ hasComposer, onConnect }: AgentPanelProps) {
+  const closePanel = useChatStore((s) => s.closePanel);
+  const sessionId = useChatStore((s) => s.activeSessionId);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        const target = e.target as HTMLElement | null;
-        const tag = target?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA") return;
-        closeMini();
-      }
+      if (e.key !== "Escape") return;
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest("[data-agent-panel]")) return;
+      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+      closePanel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeMini]);
+  }, [closePanel]);
 
   return (
     <div
-      ref={ref}
-      data-state={state}
-      data-ai-mini-window
-      className={cn(
-        "no-scrollbar-deep fixed z-40 flex flex-col overflow-hidden",
-        "rounded-2xl border border-border/60 bg-card text-[12px]",
-        "shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_24px_48px_-12px_rgba(0,0,0,0.45),0_8px_16px_-8px_rgba(0,0,0,0.3)]",
-        "ring-1 ring-black/5 dark:ring-white/5",
-        "duration-200 ease-out",
-        "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2",
-        "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-bottom-2",
-      )}
+      data-agent-panel
+      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-background text-[12px]"
     >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-foreground/[0.03] to-transparent"
-      />
-      {RESIZE_DIRS.map((dir) => (
-        <ResizeHandle key={dir} dir={dir} onPointerDown={startResize(dir)} />
-      ))}
-      {sessionId ? (
-        <Body
-          sessionId={sessionId}
-          onClose={closeMini}
-          onExpand={expandToPanel}
-          onHeaderPointerDown={onHeaderPointerDown}
-        />
+      {!hasComposer ? (
+        <>
+          <Header step={null} isBusy={false} onClose={closePanel} />
+          <ConnectState onConnect={onConnect} />
+        </>
+      ) : sessionId ? (
+        <Body sessionId={sessionId} onClose={closePanel} />
       ) : (
-        <EmptyShell
-          onClose={closeMini}
-          onExpand={expandToPanel}
-          onHeaderPointerDown={onHeaderPointerDown}
-        />
+        <>
+          <Header step={null} isBusy={false} onClose={closePanel} />
+          <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
+            Loading sessions…
+          </div>
+        </>
       )}
       <PlanDiffReview />
     </div>
   );
 }
 
-const RESIZE_HANDLE_CLASS: Record<ResizeDir, string> = {
-  n: "top-0 left-3 right-3 h-1.5 cursor-ns-resize",
-  s: "bottom-0 left-3 right-3 h-1.5 cursor-ns-resize",
-  w: "top-3 bottom-3 left-0 w-1.5 cursor-ew-resize",
-  e: "top-3 bottom-3 right-0 w-1.5 cursor-ew-resize",
-  nw: "top-0 left-0 size-3 cursor-nwse-resize",
-  ne: "top-0 right-0 size-3 cursor-nesw-resize",
-  sw: "bottom-0 left-0 size-3 cursor-nesw-resize",
-  se: "bottom-0 right-0 size-3 cursor-nwse-resize",
-};
-
-const RESIZE_DIRS: ResizeDir[] = ["n", "s", "w", "e", "nw", "ne", "sw", "se"];
-
-function ResizeHandle({
-  dir,
-  onPointerDown,
-}: {
-  dir: ResizeDir;
-  onPointerDown: (e: React.PointerEvent) => void;
-}) {
+function ConnectState({ onConnect }: { onConnect: () => void }) {
   return (
-    <div
-      data-no-drag
-      onPointerDown={onPointerDown}
-      className={cn(
-        "absolute z-50 touch-none select-none",
-        RESIZE_HANDLE_CLASS[dir],
-      )}
-    />
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-8 text-center">
+      <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
+        <HugeiconsIcon icon={Key01Icon} size={16} strokeWidth={1.75} />
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-[13px] font-medium tracking-tight">
+          Connect a model provider
+        </p>
+        <p className="max-w-[16rem] text-[12px] leading-relaxed text-muted-foreground">
+          Add any OpenAI-compatible endpoint or a local model. Your key stays in
+          your OS keychain.
+        </p>
+      </div>
+      <Button size="sm" onClick={onConnect}>
+        Connect provider
+      </Button>
+    </div>
   );
 }
 
 function Body({
   sessionId,
   onClose,
-  onExpand,
-  onHeaderPointerDown,
 }: {
   sessionId: string;
   onClose: () => void;
-  onExpand: () => void;
-  onHeaderPointerDown: (e: React.PointerEvent) => void;
 }) {
   const focusInput = useChatStore((s) => s.focusInput);
   const step = useChatStore((s) => s.agentMeta.step);
@@ -192,9 +156,7 @@ function Body({
         step={step}
         isBusy={isBusy}
         onClose={onClose}
-        onExpand={onExpand}
         messages={helpers.messages}
-        onHeaderPointerDown={onHeaderPointerDown}
       />
 
       <PlanModeStrip />
@@ -217,6 +179,7 @@ function Body({
       </div>
 
       <TodoStrip sessionId={sessionId} />
+      <AgentComposer />
     </>
   );
 }
@@ -245,77 +208,59 @@ function PlanModeStrip() {
   );
 }
 
-function EmptyShell({
-  onClose,
-  onExpand,
-  onHeaderPointerDown,
-}: {
-  onClose: () => void;
-  onExpand: () => void;
-  onHeaderPointerDown: (e: React.PointerEvent) => void;
-}) {
-  return (
-    <>
-      <Header
-        step={null}
-        isBusy={false}
-        onClose={onClose}
-        onExpand={onExpand}
-        onHeaderPointerDown={onHeaderPointerDown}
-      />
-      <div className="flex flex-1 items-center justify-center text-[11px] text-muted-foreground">
-        Loading sessions…
-      </div>
-    </>
-  );
-}
-
 function Header({
   step,
   isBusy,
   onClose,
   messages,
-  onHeaderPointerDown,
 }: {
   step: string | null;
   isBusy: boolean;
   onClose: () => void;
-  onExpand: () => void;
   messages?: UIMessage[];
-  onHeaderPointerDown: (e: React.PointerEvent) => void;
 }) {
-  const customAgents = useAgentsStore((s) => s.customAgents);
-  void customAgents;
+  const newSession = useChatStore((s) => s.newSession);
+  const hasSession = useChatStore((s) => s.activeSessionId !== null);
 
   return (
-    <div
-      onPointerDown={onHeaderPointerDown}
-      className="relative flex h-11 shrink-0 cursor-grab items-center justify-between gap-2 border-b border-border/60 px-3 active:cursor-grabbing"
-    >
-      <div className="flex min-w-0 items-center gap-1.5">
-        <AgentSwitcher isMiniWindow />
+    <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="text-[12px] font-medium text-foreground">Agent</span>
         {messages !== undefined ? (
           <ContextIndicator messages={messages} />
         ) : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-1">
         {isBusy ? (
           <span className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
             <Spinner className="size-2.5" />
-            <span className="max-w-32 truncate">{step ?? "Thinking…"}</span>
+            <span className="max-w-24 truncate">{step ?? "Thinking…"}</span>
           </span>
         ) : null}
-        <SessionPicker />
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {hasSession ? <SessionPicker /> : null}
+        {hasSession ? (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            onClick={() => newSession()}
+            className="size-6 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label="New chat"
+            title="New chat"
+          >
+            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.75} />
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="icon"
           variant="ghost"
           onClick={onClose}
-          className="size-5"
+          className="size-6 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
           aria-label="Close"
-          title="Close (Esc)"
+          title="Close"
         >
-          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.75} />
+          <HugeiconsIcon icon={Cancel01Icon} size={14} strokeWidth={1.75} />
         </Button>
       </div>
     </div>

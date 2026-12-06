@@ -12,7 +12,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import type { ReactNode } from "react";
 import type { SidebarViewId } from "./types";
 
-export const ACTIVITY_BAR_WIDTH = 44;
+export const ACTIVITY_BAR_WIDTH = 40;
 
 /** Renders an icon at the bar's weight, letting the active state thicken it. */
 type IconRenderer = (active: boolean) => ReactNode;
@@ -29,7 +29,7 @@ function huge(icon: Parameters<typeof HugeiconsIcon>[0]["icon"]): IconRenderer {
   return (active) => (
     <HugeiconsIcon
       icon={icon}
-      size={18}
+      size={16}
       strokeWidth={active ? 2 : 1.75}
       className="shrink-0 transition-[stroke-width] duration-[var(--dur-base)]"
     />
@@ -41,7 +41,7 @@ function huge(icon: Parameters<typeof HugeiconsIcon>[0]["icon"]): IconRenderer {
 function dockerMark(active: boolean): ReactNode {
   return (
     <DockerIcon
-      size={18}
+      size={16}
       className={cn(
         "shrink-0 transition-opacity duration-[var(--dur-base)]",
         active ? "opacity-100" : "opacity-85",
@@ -91,7 +91,7 @@ export function ActivityBar({
     <nav
       aria-label="Sidebar views"
       style={{ width: ACTIVITY_BAR_WIDTH }}
-      className="terax-pane terax-pane-flat-right ml-2 flex shrink-0 flex-col items-center gap-1 py-2"
+      className="flex shrink-0 flex-col items-center gap-1 border-r border-border bg-sidebar py-2 text-sidebar-foreground"
     >
       {items.map((item) => (
         <ActivityBarButton
@@ -138,22 +138,16 @@ function ActivityBarButton({
           aria-pressed={active}
           onClick={onClick}
           className={cn(
-            "relative flex h-9 w-full cursor-pointer items-center justify-center outline-none transition-colors duration-[var(--dur-base)]",
-            "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40",
+            "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors duration-[var(--dur-base)]",
+            "focus-visible:ring-2 focus-visible:ring-primary/40",
             active
-              ? "bg-foreground/[0.055] text-foreground"
-              : "text-muted-foreground/75 hover:bg-foreground/[0.035] hover:text-foreground",
+              ? "bg-accent text-foreground"
+              : "text-muted-foreground hover:bg-accent hover:text-foreground",
           )}
         >
-          {active ? (
-            <span
-              aria-hidden
-              className="absolute left-0 top-1/2 h-5 w-[2px] -translate-y-1/2 rounded-r-full bg-primary"
-            />
-          ) : null}
           {renderIcon(Boolean(active))}
           {showBadge ? (
-            <span className="absolute right-1.5 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-none tabular-nums text-primary-foreground">
+            <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9.5px] font-semibold leading-none tabular-nums text-primary-foreground">
               {badge > 99 ? "99+" : badge}
             </span>
           ) : null}

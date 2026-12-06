@@ -6,11 +6,7 @@ import type { AgentLaunchRequest } from "@/modules/agents/lib/launcher";
 import type { SshHost } from "@/modules/hosts/lib/types";
 import type { Tab } from "@/modules/tabs";
 import { TabBar } from "@/modules/tabs";
-import {
-  CommandIcon,
-  Settings01Icon,
-  SidebarLeftIcon,
-} from "@hugeicons/core-free-icons";
+import { CommandIcon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   type ReactNode,
@@ -55,7 +51,6 @@ type Props = {
   onOpenCommandPalette: () => void;
   onActivateAgent: (tabId: number, leafId: number) => void;
   onActivateLocalAgent: () => void;
-  onOpenSettings: () => void;
   spaceSwitcher: ReactNode;
   searchTarget: SearchTarget;
   searchRef: RefObject<SearchInlineHandle | null>;
@@ -88,7 +83,6 @@ export function Header({
   onOpenCommandPalette,
   onActivateAgent,
   onActivateLocalAgent,
-  onOpenSettings,
   spaceSwitcher,
   searchTarget,
   searchRef,
@@ -107,23 +101,11 @@ export function Header({
     return () => ro.disconnect();
   }, []);
 
-  const settingsButton = (
-    <Button
-      variant="ghost"
-      size="icon"
-      className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={onOpenSettings}
-      title="Settings"
-    >
-      <HugeiconsIcon icon={Settings01Icon} size={15} strokeWidth={1.75} />
-    </Button>
-  );
-
   return (
     <div
       ref={rootRef}
       data-tauri-drag-region
-      className={`flex h-10 shrink-0 items-center gap-2 select-none ${
+      className={`flex h-10 shrink-0 items-center gap-2 border-b border-border select-none ${
         IS_MAC ? "pr-2 pl-20" : "pr-0 pl-2"
       }`}
     >
@@ -204,16 +186,11 @@ export function Header({
       <SearchInline ref={searchRef} target={searchTarget} />
 
       {IS_MAC && (
-        <>
-          <NotificationBell
-            onActivate={onActivateAgent}
-            onActivateLocal={onActivateLocalAgent}
-          />
-          {settingsButton}
-        </>
+        <NotificationBell
+          onActivate={onActivateAgent}
+          onActivateLocal={onActivateLocalAgent}
+        />
       )}
-
-      {!IS_MAC && settingsButton}
 
       {USE_CUSTOM_WINDOW_CONTROLS && (
         <>

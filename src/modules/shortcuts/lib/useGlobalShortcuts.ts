@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { usePreferencesStore } from "@/modules/settings/preferences";
+import { isShortcutRecording } from "@/modules/settings/shortcutRecording";
 import {
   SHORTCUTS,
   matchBinding,
@@ -25,6 +26,7 @@ export function useGlobalShortcuts(
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isShortcutRecording()) return;
       const { handlers, options } = latest.current;
       for (const s of SHORTCUTS) {
         if (e.repeat && !s.allowRepeat) continue;

@@ -47,10 +47,15 @@ import {
 } from "@/modules/theme/vibrancy";
 import { Edit02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
-import { SettingRow } from "../components/SettingRow";
+import {
+  GroupHeading,
+  SettingBlock,
+  SettingRow,
+  SettingsGroup,
+} from "../components/SettingRow";
+import { useCloseSettings } from "../shellContext";
 
 export function ThemesSection() {
   const { themeId, setThemeId, resolvedMode, customThemes } = useTheme();
@@ -71,8 +76,9 @@ export function ThemesSection() {
 
   // Editing happens in the main window's code editor, so Settings closes
   // (destroying its WebContent process) rather than hiding and staying resident.
+  const closeSettings = useCloseSettings();
   const startThemeEdit = (req: ThemeEditRequest) =>
-    void handOffThemeEdit(req, () => getCurrentWindow().close());
+    void handOffThemeEdit(req, async () => closeSettings());
   const onCreateTheme = () => startThemeEdit({ action: "create" });
   const onEditTheme = (id: string) => startThemeEdit({ action: "edit", id });
 
@@ -155,26 +161,28 @@ export function ThemesSection() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7">
       <SectionHeader
         title="Themes"
         description="Theme, background image, and customization."
       />
 
       {backdrop === "none" ? null : (
-        <SettingRow
-          title={backdrop === "mica" ? "Mica background" : "Window vibrancy"}
-          description={
-            backdrop === "mica"
-              ? "Blend the header, status bar and gutters into the desktop wallpaper. Windows 11 only."
-              : "Frost the header, status bar and gutters over what is behind the window. Panes stay solid."
-          }
-        >
-          <Switch
-            checked={windowVibrancy}
-            onCheckedChange={(v) => void setWindowVibrancy(v)}
-          />
-        </SettingRow>
+        <SettingsGroup>
+          <SettingRow
+            title={backdrop === "mica" ? "Mica background" : "Window vibrancy"}
+            description={
+              backdrop === "mica"
+                ? "Blend the header, status bar and gutters into the desktop wallpaper. Windows 11 only."
+                : "Frost the header, status bar and gutters over what is behind the window. Panes stay solid."
+            }
+          >
+            <Switch
+              checked={windowVibrancy}
+              onCheckedChange={(v) => void setWindowVibrancy(v)}
+            />
+          </SettingRow>
+        </SettingsGroup>
       )}
 
       <div
@@ -189,40 +197,42 @@ export function ThemesSection() {
           void handleThemeFiles(e.dataTransfer.files);
         }}
       >
-        <div className="flex items-center justify-between">
-          <Label>Theme</Label>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-[11px]"
-              onClick={onCreateTheme}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} size={11} strokeWidth={2} />
-              Create
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-[11px]"
-              onClick={onPickThemeFile}
-            >
-              Import .terax-theme
-            </Button>
-          </div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".terax-theme,.json,application/json"
-            className="hidden"
-            onChange={(e) => {
-              void handleThemeFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </div>
+        <GroupHeading
+          title="Theme"
+          action={
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 px-2.5 text-[12px]"
+                onClick={onCreateTheme}
+              >
+                <HugeiconsIcon icon={PlusSignIcon} size={12} strokeWidth={2} />
+                Create
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2.5 text-[12px]"
+                onClick={onPickThemeFile}
+              >
+                Import .terax-theme
+              </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".terax-theme,.json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  void handleThemeFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          }
+        />
         {importError ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11.5px] text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[12px] text-destructive">
             {importError}
           </div>
         ) : null}
@@ -243,7 +253,7 @@ export function ThemesSection() {
                 type="button"
                 onClick={() => setThemeId(t.id)}
                 className={cn(
-                  "group flex items-center gap-3 rounded-lg border p-2.5 text-left transition-all",
+                  "group flex items-center gap-3 rounded-lg border bg-card/40 p-2.5 text-left transition-all",
                   selected
                     ? "border-foreground/60 ring-1 ring-foreground/20"
                     : "border-border/60 hover:border-border",
@@ -267,11 +277,11 @@ export function ThemesSection() {
                   />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[12.5px] font-medium">
+                  <span className="truncate text-[13px] font-medium">
                     {t.name}
                   </span>
                   {t.description ? (
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-[12px] text-muted-foreground">
                       {t.description}
                     </span>
                   ) : null}
@@ -312,14 +322,11 @@ export function ThemesSection() {
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 flex-col">
-            <Label>Editor theme</Label>
-            <span className="text-[11px] text-muted-foreground">
-              Syntax colors for the code editor. Auto follows the app theme.
-            </span>
-          </div>
+      <SettingsGroup title="Editor theme">
+        <SettingRow
+          title="Syntax colors"
+          description="Syntax colors for the code editor. Auto follows the app theme."
+        >
           <Select
             value={editorThemePref}
             onValueChange={(v) => void setEditorTheme(v as EditorThemePref)}
@@ -350,8 +357,8 @@ export function ThemesSection() {
                 ))}
             </SelectContent>
           </Select>
-        </div>
-      </div>
+        </SettingRow>
+      </SettingsGroup>
 
       <div
         role="presentation"
@@ -365,90 +372,88 @@ export function ThemesSection() {
           void handleBgFiles(e.dataTransfer.files);
         }}
       >
-        <div className="flex items-center justify-between">
-          <Label>Background</Label>
-          <div className="flex items-center gap-2">
-            {backgroundKind === "image" && backgroundImageId ? (
+        <GroupHeading
+          title="Background"
+          action={
+            <>
+              {backgroundKind === "image" && backgroundImageId ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2.5 text-[12px] text-muted-foreground hover:text-destructive"
+                  onClick={() => void onRemoveBackground()}
+                >
+                  Remove
+                </Button>
+              ) : null}
               <Button
-                variant="ghost"
+                variant="outline"
                 size="sm"
-                className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive"
-                onClick={() => void onRemoveBackground()}
+                className="h-7 px-2.5 text-[12px]"
+                onClick={onPickBgFile}
               >
-                Remove
+                {backgroundKind === "image" ? "Replace image" : "Choose image"}
               </Button>
-            ) : null}
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 px-2 text-[11px]"
-              onClick={onPickBgFile}
-            >
-              {backgroundKind === "image" ? "Replace image" : "Choose image"}
-            </Button>
-            <input
-              ref={bgInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                void handleBgFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </div>
-        </div>
+              <input
+                ref={bgInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  void handleBgFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          }
+        />
         {bgError ? (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11.5px] text-destructive">
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[12px] text-destructive">
             {bgError}
           </div>
         ) : null}
         {backgroundKind === "image" && backgroundImageId ? (
-          <div className="flex flex-col gap-3 rounded-lg border border-border/60 p-3">
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[11.5px] text-muted-foreground">
-                Opacity
-              </span>
-              <span className="tabular-nums text-[11px] text-muted-foreground">
-                {Math.round(backgroundOpacity * 100)}%
-              </span>
-            </div>
-            <Slider
-              value={[backgroundOpacity]}
-              min={0}
-              max={1}
-              step={0.01}
-              onValueChange={(v) => void setBackgroundOpacity(v[0] ?? 0)}
-            />
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <span className="text-[11.5px] text-muted-foreground">Blur</span>
-              <span className="tabular-nums text-[11px] text-muted-foreground">
-                {backgroundBlur}px
-              </span>
-            </div>
-            <Slider
-              value={[backgroundBlur]}
-              min={0}
-              max={64}
-              step={1}
-              onValueChange={(v) => void setBackgroundBlur(v[0] ?? 0)}
-            />
+          <div className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60 bg-card/40">
+            <SettingBlock
+              title="Opacity"
+              action={
+                <span className="tabular-nums text-[12px] text-muted-foreground">
+                  {Math.round(backgroundOpacity * 100)}%
+                </span>
+              }
+            >
+              <Slider
+                value={[backgroundOpacity]}
+                min={0}
+                max={1}
+                step={0.01}
+                onValueChange={(v) => void setBackgroundOpacity(v[0] ?? 0)}
+              />
+            </SettingBlock>
+            <SettingBlock
+              title="Blur"
+              action={
+                <span className="tabular-nums text-[12px] text-muted-foreground">
+                  {backgroundBlur}px
+                </span>
+              }
+            >
+              <Slider
+                value={[backgroundBlur]}
+                min={0}
+                max={64}
+                step={1}
+                onValueChange={(v) => void setBackgroundBlur(v[0] ?? 0)}
+              />
+            </SettingBlock>
           </div>
         ) : (
-          <p className="text-[11px] text-muted-foreground">
+          <p className="px-0.5 text-[12px] text-muted-foreground">
             Drop an image here or pick one. Stored locally; doesn't affect the
             default look until set.
           </p>
         )}
       </div>
     </div>
-  );
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
   );
 }

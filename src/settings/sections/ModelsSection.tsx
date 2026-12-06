@@ -59,6 +59,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { ProviderIcon } from "../components/ProviderIcon";
 import { SectionHeader } from "../components/SectionHeader";
+import {
+  GroupHeading,
+  SettingRow,
+  SettingsGroup,
+} from "../components/SettingRow";
 
 type Catalog = ReturnType<typeof useEndpointCatalog.getState>["entries"];
 
@@ -130,26 +135,28 @@ export function ModelsSection() {
       <DefaultsBlock catalog={catalog} />
       <AutocompleteBlock catalog={catalog} />
 
-      <div className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <Label>Endpoints</Label>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void addEndpoint()}
-            className="h-7 gap-1.5 px-2.5 text-[11px]"
-          >
-            <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
-            Add endpoint
-          </Button>
-        </div>
+      <div className="flex flex-col gap-2">
+        <GroupHeading
+          title="Endpoints"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void addEndpoint()}
+              className="h-7 gap-1.5 px-2.5 text-[12px]"
+            >
+              <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
+              Add endpoint
+            </Button>
+          }
+        />
 
         {endpoints.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border/60 bg-card/40 px-4 py-8 text-center">
-            <p className="text-[12px] text-muted-foreground">
+            <p className="text-[13px] text-muted-foreground">
               No endpoints connected yet.
             </p>
-            <p className="mt-0.5 text-[10.5px] text-muted-foreground/70">
+            <p className="mt-0.5 text-[12px] text-muted-foreground/70">
               Add an OpenAI-compatible base URL (OpenAI, OpenRouter, vLLM, …).
             </p>
           </div>
@@ -210,16 +217,17 @@ function DefaultsBlock({ catalog }: { catalog: Catalog }) {
   };
 
   return (
-    <div className="flex flex-col gap-3">
-      <Label>Defaults</Label>
-      <div className="flex flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5">
-        <FieldRow label="Chat model">
+    <SettingsGroup title="Defaults">
+      <SettingRow
+        title="Chat model"
+        description="Model used for new chats. Switch per chat from the input bar."
+      >
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="outline"
                 disabled={configured.length === 0}
-                className="h-8 flex-1 justify-between gap-2 px-2.5 text-[11.5px]"
+                className="h-8 w-64 justify-between gap-2 px-2.5 text-[12px]"
               >
                 <span className="flex items-center gap-2 truncate">
                   <ProviderIcon size={13} />
@@ -282,9 +290,8 @@ function DefaultsBlock({ catalog }: { catalog: Catalog }) {
               </div>
             </DropdownMenuContent>
           </DropdownMenu>
-        </FieldRow>
-      </div>
-    </div>
+      </SettingRow>
+    </SettingsGroup>
   );
 }
 
@@ -308,19 +315,20 @@ function AutocompleteBlock({ catalog }: { catalog: Catalog }) {
   const currentLabel = modelId || "No model selected";
 
   return (
-    <div className="flex flex-col gap-3">
-      <Label>Autocomplete</Label>
-      <div className="flex flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 px-3 py-2.5">
-        <FieldRow label="Enabled">
+    <SettingsGroup title="Autocomplete">
+        <SettingRow
+          title="Enabled"
+          description="Inline AI completions in the code editor."
+        >
           <Switch
             checked={enabled}
             onCheckedChange={(v) => void setAutocompleteEnabled(v)}
           />
-        </FieldRow>
+        </SettingRow>
 
-        <FieldRow label="Endpoint">
+        <SettingRow title="Endpoint" description="Where completions are requested.">
           <Select value={endpointId} onValueChange={pickEndpoint}>
-            <SelectTrigger className="h-8 w-full text-[11.5px]">
+            <SelectTrigger className="h-8 w-64 text-[12px]">
               <SelectValue placeholder="Select an endpoint" />
             </SelectTrigger>
             <SelectContent>
@@ -331,15 +339,15 @@ function AutocompleteBlock({ catalog }: { catalog: Catalog }) {
               ))}
             </SelectContent>
           </Select>
-        </FieldRow>
+        </SettingRow>
 
-        <FieldRow label="Model">
+        <SettingRow title="Model" description="Model used for completions.">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="outline"
                 disabled={!currentEp}
-                className="h-8 flex-1 justify-between gap-2 px-2.5 text-[11.5px]"
+                className="h-8 w-64 justify-between gap-2 px-2.5 text-[12px]"
               >
                 <span className="flex items-center gap-2 truncate">
                   <ProviderIcon size={12} />
@@ -385,17 +393,17 @@ function AutocompleteBlock({ catalog }: { catalog: Catalog }) {
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        </FieldRow>
+        </SettingRow>
 
         {enabled ? (
-          <FieldRow label="Trigger">
+          <SettingRow title="Trigger" description="When completions appear.">
             <Select
               value={trigger}
               onValueChange={(v) =>
                 void setAutocompleteTrigger(v as AutocompleteTrigger)
               }
             >
-              <SelectTrigger className="h-8 w-full text-[11.5px]">
+              <SelectTrigger className="h-8 w-64 text-[12px]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -403,10 +411,9 @@ function AutocompleteBlock({ catalog }: { catalog: Catalog }) {
                 <SelectItem value="manual">Manual (shortcut)</SelectItem>
               </SelectContent>
             </Select>
-          </FieldRow>
+          </SettingRow>
         ) : null}
-      </div>
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -456,11 +463,11 @@ function EndpointCard({
   };
 
   return (
-    <div className="flex flex-col rounded-lg border border-border/60 bg-card/60">
+    <div className="flex flex-col overflow-hidden rounded-lg border border-border/60 bg-card/40">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="flex items-center gap-2 px-3 py-2 text-left"
+        className="flex items-center gap-2 px-4 py-2.5 text-left"
       >
         <HugeiconsIcon
           icon={ChevronDown}
@@ -472,7 +479,7 @@ function EndpointCard({
           )}
         />
         <ProviderIcon size={15} />
-        <span className="text-[12.5px] font-medium truncate">
+        <span className="truncate text-[13px] font-medium">
           {endpoint.name || endpoint.baseURL || DEFAULT_COMPAT_ENDPOINT_NAME}
         </span>
         {configured ? (
@@ -503,7 +510,7 @@ function EndpointCard({
       </button>
 
       {expanded && (
-        <div className="flex flex-col gap-2.5 border-t border-border/40 px-3 py-2.5">
+        <div className="flex flex-col gap-3 border-t border-border/60 px-4 py-3">
           <FieldRow label="Name">
             <Input
               value={nameDraft}
@@ -642,7 +649,7 @@ function FieldRow({
 }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="w-16 shrink-0 text-[11px] tracking-tight text-muted-foreground">
+      <span className="w-20 shrink-0 text-[12px] text-muted-foreground">
         {label}
       </span>
       <div className="flex flex-1 items-center">{children}</div>
@@ -676,10 +683,4 @@ function StatusLine({
   );
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
-  );
-}
+

@@ -19,10 +19,13 @@ import {
   validateAgentLaunchCommand,
 } from "@/modules/agents";
 import {
+  AGENT_MAX_SIZE,
+  AGENT_MIN_WIDTH,
+  AgentPanel,
   AgentRunBridge,
-  AiMiniWindow,
   LocalAgentNotificationsBridge,
   SelectionAskAi,
+  useAgentPanel,
   useAiBootstrap,
   useAiLiveBridge,
   useChatStore,
@@ -65,6 +68,7 @@ import {
 import { setLspNavigator } from "@/modules/lsp";
 import type { PreviewPaneHandle } from "@/modules/preview";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
+import { SettingsDialogHost } from "@/modules/settings/SettingsDialogHost";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setShowHidden } from "@/modules/settings/store";
 import {
@@ -122,6 +126,7 @@ import {
   whenSessionReady,
   writeToSession,
 } from "@/modules/terminal";
+import { focusLeafInput } from "@/modules/terminal/lib/terminalSessionApi";
 import type { TerminalSearchController } from "@/modules/terminal/search/TerminalSearchController";
 import { bindTerminalWindowFocus } from "@/modules/terminal/ghostty/renderScheduling";
 import { subscribeWindowPresentation } from "@/modules/terminal/ghostty/windowPresentation";
@@ -153,10 +158,7 @@ import {
   useState,
 } from "react";
 import { CloseDialogs } from "./components/CloseDialogs";
-import {
-  TOGGLE_BLOCK_INPUT_EVENT,
-  WorkspaceInputBar,
-} from "./components/WorkspaceInputBar";
+import { WorkspaceInputBar } from "./components/WorkspaceInputBar";
 import { WorkspaceSurface } from "./components/WorkspaceSurface";
 import {
   hasOpenPathTab,
@@ -450,17 +452,20 @@ export default function App() {
     },
     [],
   );
-  const miniOpen = useChatStore((s) => s.mini.open);
-  const miniPresence = usePresence(miniOpen, 200);
-  const openMini = useChatStore((s) => s.openMini);
-  const toggleMini = useChatStore((s) => s.toggleMini);
   const focusInput = useChatStore((s) => s.focusInput);
   const openPanel = useChatStore((s) => s.openPanel);
-  const panelOpen = useChatStore((s) => s.panelOpen);
+  const {
+    panelRef: agentRef,
+    widthRef: agentWidthRef,
+    initialOpen: initialAgentOpen,
+    panelOpen,
+    onResize: onAgentResize,
+    persistWidth: persistAgentWidth,
+  } = useAgentPanel();
   const setLive = useChatStore((s) => s.setLive);
   const respondToApproval = useChatStore((s) => s.respondToApproval);
 
-  const { hasComposer, keysLoaded } = useAiBootstrap();
+  const { hasComposer } = useAiBootstrap();
 
   const activeTab = tabs.find((t) => t.id === activeId);
   const isTerminalTab = activeTab?.kind === "terminal";
@@ -720,26 +725,18 @@ export default function App() {
   }, [tabs, activeId]);
 
   const togglePanelAndFocus = useCallback(() => {
-    if (!hasComposer) {
-      void openSettingsWindow("models");
-      return;
-    }
     if (panelOpen) {
       useChatStore.getState().closePanel();
     } else {
       openPanel();
       focusInput(null);
     }
-  }, [hasComposer, panelOpen, openPanel, focusInput]);
+  }, [panelOpen, openPanel, focusInput]);
 
   const attachSelection = useChatStore((s) => s.attachSelection);
 
   const handleAttachFileToAgent = useCallback(
     (path: string) => {
-      if (!hasComposer) {
-        void openSettingsWindow("models");
-        return;
-      }
       // Dispatch a window event the composer listens for. Same pattern as
       // selections — keeps file-explorer decoupled from the AI module.
       window.dispatchEvent(
@@ -748,14 +745,10 @@ export default function App() {
       openPanel();
       focusInput(null);
     },
-    [hasComposer, openPanel, focusInput],
+    [openPanel, focusInput],
   );
 
   const askFromSelection = useCallback(() => {
-    if (!hasComposer) {
-      void openSettingsWindow("models");
-      return;
-    }
     const selection = captureActiveSelection();
     if (!selection || !selection.trim()) {
       focusInput(null);
@@ -765,7 +758,6 @@ export default function App() {
       activeTab?.kind === "editor" ? "editor" : "terminal";
     attachSelection(selection, source);
   }, [
-    hasComposer,
     captureActiveSelection,
     focusInput,
     attachSelection,
@@ -1128,8 +1120,15 @@ export default function App() {
       "terminal.clear": () => {
         clearFocusedTerminal();
       },
-      "terminal.toggleInput": () =>
-        window.dispatchEvent(new CustomEvent(TOGGLE_BLOCK_INPUT_EVENT)),
+      "terminal.toggleInput": () => {
+        const inAgent = document.activeElement?.closest("[data-agent-panel]");
+        if (inAgent) {
+          if (activeLeafId != null) focusLeafInput(activeLeafId);
+        } else {
+          openPanel();
+          focusInput(null);
+        }
+      },
       "blocks.prev": () => navigateFocusedBlocks(-1),
       "blocks.next": () => navigateFocusedBlocks(1),
       "search.focus": () => {
@@ -1138,13 +1137,7 @@ export default function App() {
         else searchInlineRef.current?.focus();
       },
       "ai.toggle": togglePanelAndFocus,
-      "ai.toggleMini": () => {
-        if (!hasComposer) {
-          void openSettingsWindow("models");
-          return;
-        }
-        toggleMini();
-      },
+      "ai.toggleMini": togglePanelAndFocus,
       "ai.askSelection": onAskFromSelection,
       "agent.focusAttention": () => {
         const t = nextAttentionTarget();
@@ -1170,6 +1163,9 @@ export default function App() {
     }),
     [
       activeId,
+      activeLeafId,
+      openPanel,
+      focusInput,
       openCommandPalette,
       stepSwitcher,
       cycleSpace,
@@ -1184,9 +1180,7 @@ export default function App() {
       focusNextPaneInTab,
       swapActivePane,
       toggleSourceControl,
-      hasComposer,
       togglePanelAndFocus,
-      toggleMini,
       onAskFromSelection,
       toggleSidebar,
       toggleExplorerFocus,
@@ -1738,7 +1732,6 @@ export default function App() {
               onOpenCommandPalette={() => openCommandPalette("commands")}
               onActivateAgent={onActivateAgent}
               onActivateLocalAgent={onActivateLocalAgent}
-              onOpenSettings={() => void openSettingsWindow()}
               spaceSwitcher={spaceSwitcher}
               searchTarget={searchTarget}
               searchRef={searchInlineRef}
@@ -1766,6 +1759,10 @@ export default function App() {
                   const deckWidth = deckRef.current?.getSize().inPixels ?? 0;
                   persistDeckWidth(deckWidth, isUserInteraction);
                 }
+                persistAgentWidth(
+                  agentRef.current?.getSize().inPixels ?? 0,
+                  isUserInteraction,
+                );
               }}
             >
               <ResizablePanel
@@ -1784,8 +1781,7 @@ export default function App() {
                   persistSidebarCollapsed(size.inPixels <= 0);
                 }}
               >
-                <div className="h-full min-h-0 pr-0.5">
-                  <div className="terax-pane terax-pane-flat-left flex h-full min-h-0 flex-col">
+                <div className="flex h-full min-h-0 flex-col bg-sidebar text-sidebar-foreground">
                     <div
                       key={sidebarView}
                       className="min-h-0 flex-1 terax-panel-in"
@@ -1878,13 +1874,9 @@ export default function App() {
                         />
                       )}
                     </div>
-                  </div>
                 </div>
               </ResizablePanel>
-              <ResizableHandle
-                disabled={!sidebarDeckCard}
-                className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border"
-              />
+              {sidebarDeckCard ? <ResizableHandle /> : null}
               <ResizablePanel
                 id="sidebar-deck"
                 panelRef={deckRef}
@@ -1909,20 +1901,24 @@ export default function App() {
                 }}
               >
                 {sidebarDeckCard ? (
-                  <div className="h-full min-h-0 pr-0.5">
-                    <div className="terax-pane flex h-full min-h-0 flex-col">
-                      <SidebarDeck
-                        card={sidebarDeckCard}
-                        onClose={closeSidebarDeck}
-                      />
-                    </div>
+                  <div className="flex h-full min-h-0 flex-col bg-background">
+                    <SidebarDeck
+                      card={sidebarDeckCard}
+                      onClose={closeSidebarDeck}
+                    />
                   </div>
                 ) : null}
               </ResizablePanel>
-              <ResizableHandle className="w-1 rounded-full bg-transparent transition-colors duration-[var(--dur-fast)] after:w-4 hover:bg-border" />
+              <ResizableHandle
+                className={
+                  sidebarCollapsed && !sidebarDeckCard
+                    ? "bg-transparent"
+                    : undefined
+                }
+              />
               <ResizablePanel id="workspace" defaultSize="78%" minSize="30%">
-                <div className="h-full min-h-0 pl-0.5 pr-2">
-                  <div className="terax-pane flex h-full min-h-0 flex-col">
+                <div className="h-full min-h-0 bg-background">
+                  <div className="flex h-full min-h-0 flex-col">
                     <div className="relative min-h-0 flex-1">
                       <WorkspaceSurface
                         tabs={tabs}
@@ -1952,12 +1948,30 @@ export default function App() {
                       activeLeafId={activeLeafId}
                       cwd={activeCwd}
                       home={home}
-                      hasComposer={hasComposer}
-                      panelOpen={panelOpen}
-                      keysLoaded={keysLoaded}
-                      onConnect={() => void openSettingsWindow("models")}
                     />
                   </div>
+                </div>
+              </ResizablePanel>
+              <ResizableHandle
+                className={panelOpen ? undefined : "bg-transparent"}
+              />
+              <ResizablePanel
+                id="agent"
+                panelRef={agentRef}
+                defaultSize={initialAgentOpen ? `${agentWidthRef.current}px` : "0px"}
+                minSize={`${AGENT_MIN_WIDTH}px`}
+                maxSize={AGENT_MAX_SIZE}
+                collapsible
+                collapsedSize={0}
+                onResize={(size) => onAgentResize(size.inPixels)}
+              >
+                <div className="h-full min-h-0 border-l-0 bg-background">
+                  {panelOpen ? (
+                    <AgentPanel
+                      hasComposer={hasComposer}
+                      onConnect={() => void openSettingsWindow("models")}
+                    />
+                  ) : null}
                 </div>
               </ResizablePanel>
             </ResizablePanelGroup>
@@ -1970,9 +1984,8 @@ export default function App() {
               home={home}
               onCd={sendCd}
               onWorkspaceChange={handleWorkspaceChange}
-              onOpenMini={openMini}
-              onOpenAi={togglePanelAndFocus}
-              hasComposer={hasComposer}
+              onManageHosts={() => openSidebarView("hosts")}
+              onToggleAgent={togglePanelAndFocus}
               privateActive={
                 activeTab?.kind === "terminal" && activeTab.private === true
               }
@@ -2004,6 +2017,7 @@ export default function App() {
             }}
           />
           <Toaster position="bottom-right" />
+          <SettingsDialogHost />
 
           {hasComposer ? (
             <>
@@ -2015,9 +2029,6 @@ export default function App() {
             </>
           ) : null}
 
-          {hasComposer && miniPresence.mounted ? (
-            <AiMiniWindow state={miniPresence.state} />
-          ) : null}
           {askPresence.mounted ? (
             <SelectionAskAi
               state={askPresence.state}

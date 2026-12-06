@@ -138,7 +138,7 @@ function TerminalResizableHandle() {
 
   return (
     <ResizableHandle
-      className="bg-border/50 transition-colors duration-[var(--dur-fast)] after:w-3 hover:bg-border"
+
       onPointerDownCapture={(event) => {
         if (event.button === 0) startPointerInteraction();
       }}

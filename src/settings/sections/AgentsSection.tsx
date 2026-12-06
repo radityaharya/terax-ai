@@ -36,7 +36,13 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState } from "react";
+import { SETTINGS_SCOPE } from "../components/scope";
 import { SectionHeader } from "../components/SectionHeader";
+import {
+  GroupHeading,
+  SettingBlock,
+  SettingsGroup,
+} from "../components/SettingRow";
 
 const ICON_OPTIONS: AgentIconId[] = [
   "coder",
@@ -79,27 +85,29 @@ export function AgentsSection() {
       <CustomInstructionsBlock value={customInstructions} />
 
       <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <Label>Agents</Label>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1.5 px-2 text-[11px]"
-            onClick={() =>
-              setEditingAgent({
-                id: newAgentId(),
-                name: "New agent",
-                description: "",
-                instructions: "",
-                icon: "spark",
-                builtIn: false,
-              })
-            }
-          >
-            <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={1.75} />
-            New agent
-          </Button>
-        </div>
+        <GroupHeading
+          title="Agents"
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-[12px]"
+              onClick={() =>
+                setEditingAgent({
+                  id: newAgentId(),
+                  name: "New agent",
+                  description: "",
+                  instructions: "",
+                  icon: "spark",
+                  builtIn: false,
+                })
+              }
+            >
+              <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={1.75} />
+              New agent
+            </Button>
+          }
+        />
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {[...BUILTIN_AGENTS, ...customAgents].map((a) => (
             <AgentCard
@@ -115,57 +123,56 @@ export function AgentsSection() {
       </section>
 
       <section className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col">
-            <Label>Snippets</Label>
-            <span className="text-[10.5px] text-muted-foreground">
+        <GroupHeading
+          title="Snippets"
+          description={
+            <>
               Reusable instructions you can drop into any prompt with{" "}
               <code className="rounded bg-muted/50 px-1 font-mono">
                 #handle
               </code>
               .
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1.5 px-2 text-[11px]"
-            onClick={() =>
-              setEditingSnippet({
-                id: newSnippetId(),
-                handle: "",
-                name: "",
-                description: "",
-                content: "",
-              })
-            }
-          >
-            <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={1.75} />
-            New snippet
-          </Button>
-        </div>
+            </>
+          }
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 px-2.5 text-[12px]"
+              onClick={() =>
+                setEditingSnippet({
+                  id: newSnippetId(),
+                  handle: "",
+                  name: "",
+                  description: "",
+                  content: "",
+                })
+              }
+            >
+              <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={1.75} />
+              New snippet
+            </Button>
+          }
+        />
 
         {snippets.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border/60 bg-card/30 px-4 py-6 text-center text-[11px] text-muted-foreground">
+          <div className="rounded-lg border border-dashed border-border/60 bg-card/40 px-4 py-6 text-center text-[12px] text-muted-foreground">
             No snippets yet. Create one and insert it with{" "}
             <code className="font-mono">#handle</code> in the AI input.
           </div>
         ) : (
-          <ul className="flex flex-col gap-1.5">
+          <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border/60 bg-card/40">
             {snippets.map((s) => (
-              <li
-                key={s.id}
-                className="flex items-center gap-2 rounded-lg border border-border/60 bg-card/60 px-3 py-2"
-              >
-                <code className="rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+              <li key={s.id} className="flex items-center gap-3 px-4 py-2.5">
+                <code className="rounded bg-muted/50 px-1.5 py-0.5 font-mono text-[12px] text-muted-foreground">
                   #{s.handle}
                 </code>
                 <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[12px] font-medium">
+                  <span className="truncate text-[13px] font-medium">
                     {s.name}
                   </span>
                   {s.description ? (
-                    <span className="truncate text-[10.5px] text-muted-foreground">
+                    <span className="truncate text-[12px] text-muted-foreground">
                       {s.description}
                     </span>
                   ) : null}
@@ -241,7 +248,7 @@ function AgentCard({
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-1.5 rounded-lg border bg-card/60 px-3 py-2.5 transition-colors",
+        "group relative flex flex-col gap-2 rounded-lg border bg-card/40 px-3 py-3 transition-colors",
         active
           ? "border-foreground/30 ring-1 ring-foreground/10"
           : "border-border/60 hover:border-border",
@@ -252,7 +259,7 @@ function AgentCard({
           <HugeiconsIcon icon={Icon} size={14} strokeWidth={1.5} />
         </div>
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="flex items-center gap-1.5 text-[12.5px] font-medium">
+          <span className="flex items-center gap-1.5 text-[13px] font-medium">
             {agent.name}
             {agent.builtIn ? (
               <span className="rounded bg-muted/50 px-1 py-0.5 text-[9px] tracking-wide text-muted-foreground uppercase">
@@ -260,7 +267,7 @@ function AgentCard({
               </span>
             ) : null}
           </span>
-          <span className="line-clamp-2 text-[10.5px] leading-relaxed text-muted-foreground">
+          <span className="line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
             {agent.description}
           </span>
         </div>
@@ -270,7 +277,7 @@ function AgentCard({
           size="sm"
           variant={active ? "default" : "outline"}
           onClick={onActivate}
-          className="h-6 gap-1 px-2 text-[10.5px]"
+          className="h-7 gap-1 px-2.5 text-[12px]"
         >
           {active ? (
             <>
@@ -335,7 +342,7 @@ function AgentEditorDialog({
 
   return (
     <Dialog open={!!agent} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className={cn("max-w-lg", SETTINGS_SCOPE)}>
         <DialogHeader>
           <DialogTitle className="text-[14px]">
             {isNew ? "New agent" : "Edit agent"}
@@ -446,7 +453,7 @@ function SnippetEditorDialog({
 
   return (
     <Dialog open={!!snippet} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className={cn("max-w-lg", SETTINGS_SCOPE)}>
         <DialogHeader>
           <DialogTitle className="text-[14px]">
             {existing.some((s) => s.id === draft.id)
@@ -536,31 +543,36 @@ function CustomInstructionsBlock({ value }: { value: string }) {
   }, [value]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <Label>Custom instructions</Label>
-        {/* {savedTick > 0 ? (
-          <span className="text-[10px] text-muted-foreground">Saved</span>
-        ) : null} */}
-        {draft && (
-          <Button size="xs" onClick={() => void setCustomInstructions(draft)}>
-            Save
-          </Button>
-        )}
-      </div>
-      <Textarea
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        placeholder="e.g. Always reply in concise bullet points. Prefer pnpm over npm. My machine is an M-series Mac."
-        className="min-h-[100px] resize-y bg-card/60 font-sans text-[12px] leading-relaxed border border-border"
-      />
-    </div>
+    <SettingsGroup title="Custom instructions">
+      <SettingBlock
+        title="Instructions"
+        description="Added to every conversation, on top of the active agent."
+        action={
+          draft && draft !== value ? (
+            <Button
+              size="sm"
+              className="h-7 px-2.5 text-[12px]"
+              onClick={() => void setCustomInstructions(draft)}
+            >
+              Save
+            </Button>
+          ) : null
+        }
+      >
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="e.g. Always reply in concise bullet points. Prefer pnpm over npm. My machine is an M-series Mac."
+          className="min-h-[100px] resize-y font-sans text-[13px] leading-relaxed"
+        />
+      </SettingBlock>
+    </SettingsGroup>
   );
 }
 
 function Label({ children }: { children: React.ReactNode }) {
   return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
+    <span className="text-[12px] font-medium text-muted-foreground">
       {children}
     </span>
   );

@@ -49,7 +49,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { useEffect, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
-import { SettingRow } from "../components/SettingRow";
+import {
+  SettingBlock,
+  SettingRow,
+  SettingsGroup,
+} from "../components/SettingRow";
 
 const APPEARANCE: {
   id: ThemePref;
@@ -176,49 +180,45 @@ export function GeneralSection() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7">
       <SectionHeader
         title="General"
         description="Mode, terminal, and startup."
       />
 
-      <div className="flex flex-col gap-2">
-        <Label>Appearance</Label>
-        <div className="grid grid-cols-3 gap-2">
-          {APPEARANCE.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              onClick={() => setMode(o.id)}
-              className={cn(
-                "group flex h-20 flex-col items-center justify-center gap-1.5 rounded-lg border bg-card transition-all",
-                mode === o.id
-                  ? "border-foreground/60 ring-1 ring-foreground/20"
-                  : "border-border/60 hover:border-border",
-              )}
-            >
-              <HugeiconsIcon icon={o.icon} size={18} strokeWidth={1.5} />
-              <span className="text-[11.5px]">{o.label}</span>
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] text-muted-foreground">
-          For theme, background and customization, see the{" "}
-          <strong className="font-medium text-foreground">Themes</strong> tab.
-        </p>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <Label>Zoom</Label>
-        <div className="flex flex-col gap-3 rounded-lg border border-border/60 p-3">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[11.5px] text-muted-foreground">
-              UI zoom level
-            </span>
-            <span className="tabular-nums text-[11px] text-muted-foreground">
+      <SettingsGroup title="Appearance">
+        <SettingBlock
+          title="Color mode"
+          description="For theme, background and customization, see the Themes section."
+        >
+          <div className="grid grid-cols-3 gap-2">
+            {APPEARANCE.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => setMode(o.id)}
+                className={cn(
+                  "group flex h-16 flex-col items-center justify-center gap-1.5 rounded-md border bg-background transition-all",
+                  mode === o.id
+                    ? "border-foreground/60 ring-1 ring-foreground/20"
+                    : "border-border/60 hover:border-border",
+                )}
+              >
+                <HugeiconsIcon icon={o.icon} size={16} strokeWidth={1.5} />
+                <span className="text-[12px]">{o.label}</span>
+              </button>
+            ))}
+          </div>
+        </SettingBlock>
+        <SettingBlock
+          title="Zoom"
+          description="UI zoom level."
+          action={
+            <span className="tabular-nums text-[12px] text-muted-foreground">
               {Math.round(zoomLevel * 100)}%
             </span>
-          </div>
+          }
+        >
           <Slider
             value={[zoomLevel]}
             min={ZOOM_MIN}
@@ -226,11 +226,10 @@ export function GeneralSection() {
             step={ZOOM_STEP}
             onValueChange={(v) => void setZoomLevel(v[0] ?? 1)}
           />
-        </div>
-      </div>
+        </SettingBlock>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Explorer</Label>
+      <SettingsGroup title="Explorer">
         <SettingRow
           title="Show hidden files"
           description="Include dot-prefixed files and folders (.env, .gitignore, .config) in the file explorer and search."
@@ -249,10 +248,9 @@ export function GeneralSection() {
             onCheckedChange={(v) => void setExplorerGitDecorations(v)}
           />
         </SettingRow>
-      </div>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Terminal</Label>
+      <SettingsGroup title="Terminal">
         <SettingRow
           title="Terminal renderer"
           description="Automatic uses WebGPU with WebGL fallback. Choose WebGL for graphics compatibility. Applies to new terminals."
@@ -521,10 +519,9 @@ export function GeneralSection() {
             onCheckedChange={(v) => void setConfirmCloseRunningTerminal(v)}
           />
         </SettingRow>
-      </div>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Agents</Label>
+      <SettingsGroup title="Agents">
         <SettingRow
           title="Coding agent notifications"
           description="Alert when a coding agent needs your input or finishes. Native notification when Terax is unfocused, in-app otherwise."
@@ -560,40 +557,29 @@ export function GeneralSection() {
             onCheckedChange={(v) => void setAgentNotificationSound(v)}
           />
         </SettingRow>
-      </div>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Startup</Label>
-        <div className="flex flex-col gap-2">
-          <SettingRow
-            title="Launch at login"
-            description="Open Terax automatically when you sign in."
-          >
-            <Switch
-              checked={autostart}
-              onCheckedChange={(v) => void onToggleAutostart(v)}
-            />
-          </SettingRow>
-          <SettingRow
-            title="Restore window position & size"
-            description="Reopen the main window where you left it. Applies on next launch."
-          >
-            <Switch
-              checked={restoreWindowState}
-              onCheckedChange={(v) => void setRestoreWindowState(v)}
-            />
-          </SettingRow>
-        </div>
-      </div>
+      <SettingsGroup title="Startup">
+        <SettingRow
+          title="Launch at login"
+          description="Open Terax automatically when you sign in."
+        >
+          <Switch
+            checked={autostart}
+            onCheckedChange={(v) => void onToggleAutostart(v)}
+          />
+        </SettingRow>
+        <SettingRow
+          title="Restore window position & size"
+          description="Reopen the main window where you left it. Applies on next launch."
+        >
+          <Switch
+            checked={restoreWindowState}
+            onCheckedChange={(v) => void setRestoreWindowState(v)}
+          />
+        </SettingRow>
+      </SettingsGroup>
     </div>
-  );
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
   );
 }
 
@@ -664,7 +650,7 @@ function FontFamilyInput({
         onKeyDown={(e) => {
           if (e.key === "Enter") e.currentTarget.blur();
         }}
-        className="h-8 w-48 rounded-md border border-border bg-background px-2.5 text-[12px] outline-none focus:border-foreground/40"
+        className="h-8 w-56 rounded-md border border-border bg-background px-2.5 text-[12px] outline-none focus:border-foreground/40"
       />
     </SettingRow>
   );

@@ -9,6 +9,7 @@ import {
 } from "@/modules/hosts/lib/irohConfig";
 import { useEffect, useState } from "react";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingBlock, SettingsGroup } from "../components/SettingRow";
 
 /**
  * Global transport settings for the iroh P2P fallback. Empty config means
@@ -102,93 +103,93 @@ export function IrohSection() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-7">
       <SectionHeader
         title="Iroh"
         description="Peer-to-peer fallback transport for SSH hosts. Optional: with nothing set here, Terax uses n0's public relays."
       />
 
-      <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-card/60 px-3 py-3">
-        <span className="text-[12.5px] font-medium">Relay endpoints</span>
-        <span className="text-[10.5px] leading-relaxed text-muted-foreground">
-          One URL per line. Empty uses the default n0 relays. Set these to your
-          own (self-hosted) relay to run without any n0 dependency. Requires an
-          open SSH connection to each host to apply.
-        </span>
-        <Textarea
-          value={relayText}
-          onChange={(e) => setRelayText(e.target.value)}
-          placeholder={"https://relay.example.com"}
-          spellCheck={false}
-          disabled={loading}
-          className="min-h-20 font-mono text-[11.5px]"
-        />
-        <div>
-          <Button
-            size="sm"
-            className="h-7 text-[11.5px]"
-            disabled={loading || busy !== null}
-            onClick={() => void saveRelays()}
-          >
-            {busy === "relays" ? "Saving..." : "Save relays"}
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-card/60 px-3 py-3">
-        <span className="flex items-center gap-2 text-[12.5px] font-medium">
-          n0 Iroh Services API key
-          <span
-            className={
-              apiKeySet
-                ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-500"
-                : "rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
-            }
-          >
-            {apiKeySet ? "Set" : "Not set"}
-          </span>
-        </span>
-        <span className="text-[10.5px] leading-relaxed text-muted-foreground">
-          Uses n0's authenticated shared/dedicated relays. Stored in the OS
-          keychain and used locally to mint an endpoint-bound relay token; the
-          key itself never leaves this machine.
-        </span>
-        <Input
-          type="password"
-          value={apiKeyInput}
-          onChange={(e) => setApiKeyInput(e.target.value)}
-          placeholder="Paste a project API key"
-          spellCheck={false}
-          disabled={loading}
-          className="h-8 font-mono text-[11.5px]"
-        />
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            className="h-7 text-[11.5px]"
-            disabled={
-              loading || busy !== null || apiKeyInput.trim().length === 0
-            }
-            onClick={() => void saveKey()}
-          >
-            {busy === "key" ? "Saving..." : "Save key"}
-          </Button>
-          {apiKeySet && (
+      <SettingsGroup title="Relays">
+        <SettingBlock
+          title="Relay endpoints"
+          description="One URL per line. Empty uses the default n0 relays. Set these to your own (self-hosted) relay to run without any n0 dependency. Requires an open SSH connection to each host to apply."
+        >
+          <Textarea
+            value={relayText}
+            onChange={(e) => setRelayText(e.target.value)}
+            placeholder={"https://relay.example.com"}
+            spellCheck={false}
+            disabled={loading}
+            className="min-h-20 font-mono text-[12px]"
+          />
+          <div>
             <Button
               size="sm"
-              variant="ghost"
-              className="h-7 text-[11.5px] text-destructive"
+              className="h-8 text-[12px]"
               disabled={loading || busy !== null}
-              onClick={() => void clearKey()}
+              onClick={() => void saveRelays()}
             >
-              {busy === "clear" ? "Clearing..." : "Clear"}
+              {busy === "relays" ? "Saving..." : "Save relays"}
             </Button>
-          )}
-        </div>
-      </div>
+          </div>
+        </SettingBlock>
+      </SettingsGroup>
 
-      {error && <div className="text-[11px] text-destructive">{error}</div>}
-      {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
+      <SettingsGroup title="Authentication">
+        <SettingBlock
+          title={
+            <span className="flex items-center gap-2">
+              n0 Iroh Services API key
+              <span
+                className={
+                  apiKeySet
+                    ? "rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-normal text-emerald-500"
+                    : "rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground"
+                }
+              >
+                {apiKeySet ? "Set" : "Not set"}
+              </span>
+            </span>
+          }
+          description="Uses n0's authenticated shared/dedicated relays. Stored in the OS keychain and used locally to mint an endpoint-bound relay token; the key itself never leaves this machine."
+        >
+          <Input
+            type="password"
+            value={apiKeyInput}
+            onChange={(e) => setApiKeyInput(e.target.value)}
+            placeholder="Paste a project API key"
+            spellCheck={false}
+            disabled={loading}
+            className="h-8 font-mono text-[12px]"
+          />
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              className="h-8 text-[12px]"
+              disabled={
+                loading || busy !== null || apiKeyInput.trim().length === 0
+              }
+              onClick={() => void saveKey()}
+            >
+              {busy === "key" ? "Saving..." : "Save key"}
+            </Button>
+            {apiKeySet && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 text-[12px] text-destructive"
+                disabled={loading || busy !== null}
+                onClick={() => void clearKey()}
+              >
+                {busy === "clear" ? "Clearing..." : "Clear"}
+              </Button>
+            )}
+          </div>
+        </SettingBlock>
+      </SettingsGroup>
+
+      {error && <div className="text-[12px] text-destructive">{error}</div>}
+      {note && <div className="text-[12px] text-muted-foreground">{note}</div>}
     </div>
   );
 }

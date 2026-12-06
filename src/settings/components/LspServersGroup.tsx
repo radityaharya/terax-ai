@@ -27,8 +27,9 @@ import { Delete02Icon, Refresh01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useId, useState } from "react";
 import { LspInstallDialog } from "./LspInstallDialog";
+import { SETTINGS_SCOPE } from "./scope";
 import { resolveLspSwitchState } from "./lspSwitchState";
-import { SettingRow } from "./SettingRow";
+import { SettingRow, SettingsGroup } from "./SettingRow";
 
 export function LspServersGroup() {
   const activation = usePreferencesStore((s) => s.lspActivation);
@@ -37,27 +38,28 @@ export function LspServersGroup() {
   const servers = allServers(customServers);
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between">
-        <Label>Language servers</Label>
-        <AddCustomServerDialog customServers={customServers} />
-      </div>
-      {servers.map((server) => (
-        <ServerRow
-          key={server.id}
-          server={server}
-          enabled={activation[server.id] === "enabled"}
-          custom={customServers.some((c) => c.id === server.id)}
-          customServers={customServers}
-          onInstall={() => setInstallTarget(server)}
-        />
-      ))}
+    <>
+      <SettingsGroup
+        title="Language servers"
+        action={<AddCustomServerDialog customServers={customServers} />}
+      >
+        {servers.map((server) => (
+          <ServerRow
+            key={server.id}
+            server={server}
+            enabled={activation[server.id] === "enabled"}
+            custom={customServers.some((c) => c.id === server.id)}
+            customServers={customServers}
+            onInstall={() => setInstallTarget(server)}
+          />
+        ))}
+      </SettingsGroup>
       <LspInstallDialog
         key={installTarget?.id ?? "closed"}
         server={installTarget}
         onClose={() => setInstallTarget(null)}
       />
-    </div>
+    </>
   );
 }
 
@@ -221,11 +223,11 @@ function AddCustomServerDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]">
+        <Button variant="outline" size="sm" className="h-7 px-2.5 text-[12px]">
           Add custom server
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-sm">
+      <DialogContent className={`max-w-sm ${SETTINGS_SCOPE}`}>
         <DialogHeader>
           <DialogTitle className="text-sm">Custom language server</DialogTitle>
         </DialogHeader>

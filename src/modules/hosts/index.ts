@@ -1,4 +1,12 @@
 export { HostEditorDialog } from "./HostEditorDialog";
+export {
+  HostAvatar,
+  HostIdentity,
+  hostMeta,
+  hostTarget,
+  P2pBadge,
+  statusDot,
+} from "./HostGlyph";
 export { HostKeyDialog } from "./HostKeyDialog";
 export { HostsPanel } from "./HostsPanel";
 export { IrohPairDialog } from "./IrohPairDialog";
@@ -15,6 +23,7 @@ export {
   setupIrohHost,
   useHostStore,
 } from "./lib/hostStore";
+export { resolveHostColor } from "./lib/hostColor";
 export {
   cancelIdleDisconnect,
   disconnectHost,

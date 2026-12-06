@@ -203,60 +203,29 @@
   --editor-font-size: 13px;
 }
 
-/* Floating-pane chrome. `--frame` is the canvas the panes sit on (header,
- * status bar, gutters); a pane keeps `--background` so the terminal canvas and the
- * pane surface stay the same color. Both are derived from tokens every theme
- * already declares, so built-in and user themes get the separation for free. */
+/* Flat shell. `--frame` is the chrome surface (header, activity bar, sidebar,
+ * status bar), taken from the theme's `--sidebar`; the workspace sits on
+ * `--background`. Regions are separated by single 1px borders, no cards. */
 :root {
-  --frame: color-mix(in oklab, var(--card) 97%, var(--foreground) 3%);
-  --pane-radius: calc(var(--radius) * 1.4);
-  --pane-shadow: none;
-}
-.dark {
-  --pane-shadow: inset 0 1px 0 oklch(1 0 0 / 0.035);
+  --frame: var(--sidebar);
+  --window-radius: 12px;
 }
 
-/* No drop shadow: panes meet the header and the status bar flush, so the only
- * gutter is horizontal and anything cast downward would be clipped anyway
- * (react-resizable-panels clips panel content at the panel box). Separation
- * comes from the border plus the frame/pane tone step. */
-.terax-pane {
-  border-radius: var(--pane-radius);
-  border: 1px solid var(--border);
-  background: var(--background);
-  box-shadow: var(--pane-shadow);
-  overflow: hidden;
-}
-
-/* Merged left rail: the activity bar and the sidebar sit flush as one
- * continuous surface, so the outer-left corner is rounded once and the shared
- * seam is a single border — squaring both edges avoids a doubled 1px line and
- * a hairline of rounding showing through where they meet. */
-.terax-pane-flat-left {
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.terax-pane-flat-right {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right-width: 0;
-}
-
-/* Window vibrancy (macOS NSVisualEffectView / Windows Mica). Only the frame
- * goes translucent: panes keep `--background` so terminal and editor text
- * stays on a solid, readable surface and the terminal canvas still matches its
- * container. Redefining `--frame` rather than layering an overlay means
- * `bg-frame` and the borderless-chrome `#root` both follow automatically. */
+/* Window vibrancy (macOS NSVisualEffectView / Windows Mica). Only the chrome
+ * goes translucent: the workspace keeps `--background` so terminal and editor
+ * text stays on a solid, readable surface. Redefining `--frame` rather than
+ * layering an overlay means `bg-frame` and the borderless-chrome `#root` both
+ * follow automatically. */
 html[data-vibrancy="on"],
 html[data-vibrancy="on"] body {
   background: transparent;
 }
 html[data-vibrancy="on"] {
-  --frame: color-mix(in oklab, var(--card) 55%, transparent);
+  --frame: color-mix(in oklab, var(--sidebar) 55%, transparent);
 }
 
 html[data-chrome="borderless"] .terax-bg-surface {
-  border-radius: 12px;
+  border-radius: var(--window-radius);
 }
 /* Window drag (macOS WebKit): while `data-live-resize` is set (see
  * modules/theme/livePageResize) the document is given an invisible size rounded
@@ -291,7 +260,7 @@ html[data-chrome="borderless"] body {
 html[data-chrome="borderless"] #root,
 html[data-chrome="borderless"] #settings-root {
   height: 100%;
-  border-radius: 12px;
+  border-radius: var(--window-radius);
   overflow: hidden;
   border: 1px solid var(--border);
   background: var(--background);

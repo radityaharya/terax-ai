@@ -5,7 +5,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Kbd } from "@/components/ui/kbd";
 import { fmtShortcut, MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import {
@@ -15,7 +14,6 @@ import {
   modelIdForSelection,
   modelSelectionKey,
 } from "@/modules/ai/config";
-import { ACCEPTED_FILES, useComposer } from "@/modules/ai/lib/composer";
 import { useEndpointCatalog } from "@/modules/ai/lib/endpointCatalog";
 import {
   detectProviderId,
@@ -31,10 +29,8 @@ import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setDefaultModel } from "@/modules/settings/store";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import {
-  Add01Icon,
   AiBookIcon,
   ArrowDown01Icon,
-  ArrowUpIcon,
   Clock01Icon,
   FavouriteIcon,
   Message01Icon,
@@ -42,113 +38,39 @@ import {
   Search01Icon,
   Settings01Icon,
   StarIcon,
-  StopCircleIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-export function AiOpenButton({ onOpen }: { onOpen: () => void }) {
+export function AiStatusBarControls({
+  open,
+  onToggle,
+}: {
+  open: boolean;
+  onToggle: () => void;
+}) {
   return (
     <button
       type="button"
-      onClick={onOpen}
+      onClick={onToggle}
+      aria-pressed={open}
       className={cn(
-        "flex h-6 items-center gap-1.5 rounded-md border border-border/60 bg-card px-2 text-xs",
-        "text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground",
-        "animate-in slide-in-from-top-2 duration-200 ease-out",
+        "flex h-6 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+        open
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent hover:text-foreground",
       )}
-      title="Open AI agent"
+      title={`${open ? "Close" : "Open"} agent (${fmtShortcut(MOD_KEY, "I")})`}
     >
-      <span>Open AI agent</span>
-      <Kbd className="h-4 min-w-4 px-1">{fmtShortcut(MOD_KEY, "I")}</Kbd>
+      <HugeiconsIcon icon={Message01Icon} size={13} strokeWidth={1.75} />
+      <span>Agent</span>
     </button>
   );
 }
-
-export function AiStatusBarControls() {
-  const c = useComposer();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const toggleMini = useChatStore((s) => s.toggleMini);
-  const miniOpen = useChatStore((s) => s.mini.open);
-  const closePanel = useChatStore((s) => s.closePanel);
-
-  return (
-    <div className="flex items-center gap-0.5">
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept={ACCEPTED_FILES}
-        className="hidden"
-        onChange={(e) => {
-          void c.addFiles(e.target.files);
-          e.target.value = "";
-        }}
-      />
-
-      <IconBtn
-        title="Attach file or image"
-        onClick={() => fileInputRef.current?.click()}
-        disabled={c.isBusy}
-      >
-        <HugeiconsIcon icon={Add01Icon} size={13} strokeWidth={2} />
-      </IconBtn>
-
-      <ModelDropdown />
-
-      <span className="mx-1 h-8 w-px bg-border" aria-hidden />
-      <Button
-        onClick={closePanel}
-        title="Close AI panel"
-        size="xs"
-        variant="ghost"
-        aria-label="Close AI panel"
-        className="text-[11px] text-foreground/85 px-1"
-      >
-        <Kbd className="h-4 gap-px px-2 font-mono text-[11px]">
-          {fmtShortcut(MOD_KEY, "I")}
-        </Kbd>
-      </Button>
-      <IconBtn
-        title={`${miniOpen ? "Close" : "Open"} AI chat window (${fmtShortcut("⇧", MOD_KEY, "I")})`}
-        onClick={toggleMini}
-      >
-        <HugeiconsIcon icon={Message01Icon} size={13} strokeWidth={1.75} />
-      </IconBtn>
-
-      {c.isBusy ? (
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          onClick={c.stop}
-          className="size-6"
-          aria-label="Stop"
-          title="Stop"
-        >
-          <HugeiconsIcon icon={StopCircleIcon} size={13} strokeWidth={1.75} />
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          size="icon"
-          onClick={c.submit}
-          disabled={!c.canSend}
-          className="h-5.5 w-7.5 ml-1"
-          aria-label="Send"
-          title="Send (Enter)"
-        >
-          <HugeiconsIcon icon={ArrowUpIcon} size={13} strokeWidth={1.75} />
-        </Button>
-      )}
-    </div>
-  );
-}
-
 type Tab = "all" | "favorites" | "recent";
 
-function ModelDropdown() {
+export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
   const setSelected = useChatStore((s) => s.setSelectedModelId);
   const endpointKeys = useChatStore((s) => s.customEndpointKeys);
@@ -572,35 +494,4 @@ function formatPrice(v: number): string {
   if (v >= 100) return v.toFixed(0);
   if (v >= 10) return v.toFixed(1);
   return v.toFixed(2).replace(/\.?0+$/, "");
-}
-
-function IconBtn({
-  title,
-  onClick,
-  disabled,
-  className,
-  children,
-}: {
-  title: string;
-  onClick: () => void;
-  disabled?: boolean;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      title={title}
-      onClick={onClick}
-      disabled={disabled}
-      className={cn(
-        "size-6 rounded-md text-muted-foreground hover:text-foreground",
-        className,
-      )}
-    >
-      {children}
-    </Button>
-  );
 }

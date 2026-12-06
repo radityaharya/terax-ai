@@ -38,7 +38,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
 import { LspServersGroup } from "../components/LspServersGroup";
 import { SectionHeader } from "../components/SectionHeader";
-import { SettingRow } from "../components/SettingRow";
+import { SettingRow, SettingsGroup } from "../components/SettingRow";
 
 const AUTO_SAVE_STEP = 100;
 
@@ -61,14 +61,13 @@ export function EditorSection() {
     Object.values(editorFormatterByLang).includes("custom");
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7">
       <SectionHeader
         title="Editor"
         description="Editing behavior, saving, and language servers."
       />
 
-      <div className="flex flex-col gap-2">
-        <Label>Appearance</Label>
+      <SettingsGroup title="Appearance">
         <SettingRow title="Font size" description="Code editor text size.">
           <Select
             value={String(editorFontSize)}
@@ -90,10 +89,9 @@ export function EditorSection() {
             </SelectContent>
           </Select>
         </SettingRow>
-      </div>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Editing</Label>
+      <SettingsGroup title="Editing">
         <SettingRow
           title="Vim mode"
           description="Enable Vim keybindings in the code editor."
@@ -118,10 +116,9 @@ export function EditorSection() {
             onChange={(v) => void setEditorWordWrapColumn(v)}
           />
         )}
-      </div>
+      </SettingsGroup>
 
-      <div className="flex flex-col gap-2">
-        <Label>Saving</Label>
+      <SettingsGroup title="Saving">
         <SettingRow
           title="Auto save"
           description="Automatically save files after a delay when changes are detected."
@@ -161,7 +158,7 @@ export function EditorSection() {
             <FormatterOverrides />
           </>
         )}
-      </div>
+      </SettingsGroup>
 
       <LspServersGroup />
     </div>
@@ -243,7 +240,7 @@ function FormatterOverrides() {
         <button
           type="button"
           disabled={unused.length === 0}
-          className="h-8 rounded-md border border-border px-3 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+          className="h-8 rounded-md border border-border bg-background px-3 text-[12px] text-foreground hover:bg-accent disabled:opacity-50"
           onClick={() => {
             const first = unused[0];
             if (first) update({ ...byLang, [first.ext]: "lsp" });
@@ -255,7 +252,7 @@ function FormatterOverrides() {
       {entries.map(([lang, formatter]) => (
         <div
           key={lang}
-          className="flex items-center justify-end gap-2 rounded-md border border-border/50 bg-muted/20 px-3 py-1.5"
+          className="flex items-center justify-end gap-2 bg-muted/20 px-4 py-2"
         >
           <Select
             value={lang}
@@ -299,14 +296,6 @@ function FormatterOverrides() {
         </div>
       ))}
     </>
-  );
-}
-
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <span className="text-[11px] font-medium tracking-tight text-muted-foreground">
-      {children}
-    </span>
   );
 }
 

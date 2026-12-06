@@ -18,6 +18,16 @@ import {
 } from "../lib/sessions";
 import { persistDelay } from "../lib/persistSchedule";
 
+export const AGENT_PANEL_OPEN_KEY = "terax.agent.open";
+
+function readAgentPanelOpen(): boolean {
+  try {
+    return window.localStorage.getItem(AGENT_PANEL_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export type Live = {
   getCwd: () => string | null;
   getTerminalContext: () => string | null;
@@ -70,10 +80,6 @@ const IDLE_META: AgentMeta = {
   compactionNotice: null,
 };
 
-type MiniState = {
-  open: boolean;
-};
-
 type PendingSelection = {
   id: string;
   text: string;
@@ -100,11 +106,6 @@ type StoreState = {
 
   selectedModelId: string;
   setSelectedModelId: (id: string) => void;
-
-  mini: MiniState;
-  openMini: () => void;
-  closeMini: () => void;
-  toggleMini: () => void;
 
   panelOpen: boolean;
   openPanel: () => void;
@@ -229,12 +230,7 @@ export const useChatStore = create<StoreState>((set, get) => ({
     set({ selectedModelId: id });
   },
 
-  mini: { open: false },
-  openMini: () => set({ mini: { open: true } }),
-  closeMini: () => set({ mini: { open: false } }),
-  toggleMini: () => set((s) => ({ mini: { open: !s.mini.open } })),
-
-  panelOpen: false,
+  panelOpen: readAgentPanelOpen(),
   openPanel: () => set({ panelOpen: true }),
   closePanel: () => set({ panelOpen: false }),
   togglePanel: () => set((s) => ({ panelOpen: !s.panelOpen })),
