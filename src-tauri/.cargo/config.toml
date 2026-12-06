@@ -1,0 +1,7 @@
+[build]
+# Leave headroom for the webview/vitest on 16 GB machines; full parallelism OOMs rustc.
+jobs = 8
+
+[target.x86_64-pc-windows-msvc]
+# lld-link is several times faster than MSVC link.exe on the large terax_lib test binaries.
+linker = "rust-lld.exe"

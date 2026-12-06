@@ -96,8 +96,7 @@ fn parse_resolved_path(stdout: &str) -> Option<String> {
     stdout
         .lines()
         .map(str::trim)
-        .filter(|l| l.starts_with('/') && l.ends_with("/zellij"))
-        .last()
+        .rfind(|l| l.starts_with('/') && l.ends_with("/zellij"))
         .map(str::to_string)
 }
 
@@ -154,18 +153,14 @@ fn strip_ansi(input: &str) -> String {
             out.push(c);
             continue;
         }
-        match chars.peek() {
-            Some('[') => {
-                chars.next();
-                // Consume until a final byte in the @-~ range.
-                for c in chars.by_ref() {
-                    if ('\u{40}'..='\u{7e}').contains(&c) {
-                        break;
-                    }
+        if let Some('[') = chars.peek() {
+            chars.next();
+            // Consume until a final byte in the @-~ range.
+            for c in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&c) {
+                    break;
                 }
             }
-            // Bare ESC or OSC: drop the ESC and continue.
-            _ => {}
         }
     }
     out
@@ -286,8 +281,7 @@ fn run_mutation(host: &SshHost, argv: Vec<String>) -> Result<(), String> {
         .find(|s| !s.is_empty())
         .unwrap_or("no output")
         .lines()
-        .filter(|l| !l.trim().is_empty())
-        .last()
+        .rfind(|l| !l.trim().is_empty())
         .unwrap_or("no output")
         .trim()
         .to_string();

@@ -17,7 +17,7 @@ import {
   type WorkspaceEnv,
 } from "@/modules/workspace";
 
-export type SerializedNode =
+type SerializedNode =
   | { kind: "leaf"; cwd?: string; active?: boolean }
   | { kind: "split"; dir: SplitDir; children: SerializedNode[] };
 

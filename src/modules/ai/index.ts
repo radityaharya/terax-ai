@@ -4,7 +4,6 @@ export {
   AiMiniWindow,
   SelectionAskAi,
 } from "./components/lazy";
-export { AgentStatusPill } from "./components/AgentStatusPill";
 export { useAiBootstrap } from "./hooks/useAiBootstrap";
 export { useSelectionAskAi } from "./hooks/useSelectionAskAi";
 export { useAiLiveBridge } from "./lib/useAiLiveBridge";
@@ -20,7 +19,6 @@ export {
 export {
   getActiveEndpointKey,
   hasKeyForModel,
-  stop,
   useChatStore,
   type AgentMeta,
   type AgentRunStatus,

@@ -14,6 +14,7 @@ use super::super::canon::to_canon;
 pub const FILE_SIZE_CAP: u64 = 5 * 1024 * 1024;
 pub const DEFAULT_MAX_RESULTS: usize = 200;
 pub const HARD_MAX_RESULTS: usize = 2000;
+const WALK_THREADS: usize = 4;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GrepHit {
@@ -28,6 +29,8 @@ pub struct GrepResponse {
     pub hits: Vec<GrepHit>,
     pub truncated: bool,
     pub files_scanned: usize,
+    #[serde(default)]
+    pub cancelled: bool,
 }
 
 pub fn build_globset(patterns: &[String]) -> Result<Option<GlobSet>, String> {
@@ -72,6 +75,7 @@ pub fn search_tree(
         .ignore(true)
         .parents(true)
         .follow_links(false)
+        .threads(WALK_THREADS)
         .build_parallel();
 
     let hits: Arc<Mutex<Vec<GrepHit>>> = Arc::new(Mutex::new(Vec::new()));
@@ -155,9 +159,11 @@ pub fn search_tree(
         hits: final_hits,
         truncated: truncated.load(Ordering::Relaxed),
         files_scanned: scanned.load(Ordering::Relaxed),
+        cancelled: cancel(),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn grep_files(
     root_path: &Path,
     root_display: &str,

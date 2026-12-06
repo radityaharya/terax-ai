@@ -2,6 +2,9 @@ use tauri::Emitter;
 
 pub use terax_core::fs::file::{FileStat, ReadResult, StatKind};
 
+use super::blocking;
+use super::index::FileIndexState;
+use super::mutate::note_changed;
 use crate::modules::workspace::{require_local_workspace, resolve_path, WorkspaceEnv};
 
 #[tauri::command]
@@ -10,12 +13,15 @@ pub async fn fs_read_file(
     workspace: Option<WorkspaceEnv>,
     force: Option<bool>,
 ) -> Result<ReadResult, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    require_local_workspace(&workspace)?;
-    terax_core::fs::file::read_file_sync(
-        &resolve_path(&path, &workspace),
-        force.unwrap_or(false),
-    )
+    blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        require_local_workspace(&workspace)?;
+        terax_core::fs::file::read_file_sync(
+            &resolve_path(&path, &workspace),
+            force.unwrap_or(false),
+        )
+    })
+    .await
 }
 
 #[derive(serde::Serialize, Clone)]
@@ -34,18 +40,22 @@ pub async fn fs_write_file(
     workspace: Option<WorkspaceEnv>,
     source: Option<String>,
     app: tauri::AppHandle,
+    index: tauri::State<'_, FileIndexState>,
 ) -> Result<u64, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    require_local_workspace(&workspace)?;
-    let target = resolve_path(&path, &workspace);
-    let mtime = terax_core::fs::file::write_file_sync(&target, content.as_bytes())?;
-    let _ = app.emit(
-        "fs:file-written",
-        FileWrittenEvent {
-            path: path.clone(),
-            source,
-        },
-    );
+    let index = index.inner().clone();
+    let (path, mtime) = blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        require_local_workspace(&workspace)?;
+        let target = resolve_path(&path, &workspace);
+        let existed = std::fs::metadata(&target).is_ok();
+        let mtime = terax_core::fs::file::write_file_sync(&target, content.as_bytes())?;
+        if !existed {
+            note_changed(&index, &target);
+        }
+        Ok((path, mtime))
+    })
+    .await?;
+    let _ = app.emit("fs:file-written", FileWrittenEvent { path, source });
 
     Ok(mtime)
 }
@@ -55,14 +65,21 @@ pub async fn fs_canonicalize(
     path: String,
     workspace: Option<WorkspaceEnv>,
 ) -> Result<String, String> {
-    let workspace = WorkspaceEnv::from_option(workspace);
-    require_local_workspace(&workspace)?;
-    let p = resolve_path(&path, &workspace);
-    terax_core::fs::file::canonicalize_sync(&p)
+    blocking(move || {
+        let workspace = WorkspaceEnv::from_option(workspace);
+        require_local_workspace(&workspace)?;
+        let p = resolve_path(&path, &workspace);
+        terax_core::fs::file::canonicalize_sync(&p)
+    })
+    .await
 }
 
 #[tauri::command]
 pub async fn fs_stat(path: String, workspace: Option<WorkspaceEnv>) -> Result<FileStat, String> {
+    blocking(move || stat_path(path, workspace)).await
+}
+
+fn stat_path(path: String, workspace: Option<WorkspaceEnv>) -> Result<FileStat, String> {
     let workspace = WorkspaceEnv::from_option(workspace);
     require_local_workspace(&workspace)?;
     let p = resolve_path(&path, &workspace);

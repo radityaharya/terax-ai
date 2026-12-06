@@ -158,9 +158,7 @@ pub fn host_id_for(alias: &str) -> String {
         .to_lowercase()
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() {
-                c
-            } else if matches!(c, '.' | '_' | '-' | ' ') {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ' ') {
                 c
             } else {
                 '-'
@@ -262,7 +260,7 @@ pub fn host_store() -> &'static HostStore {
 impl HostStore {
     pub fn list(&self) -> Vec<SshHost> {
         let mut hosts: Vec<SshHost> = self.hosts.lock().unwrap().values().cloned().collect();
-        hosts.sort_by(|a, b| a.alias.to_lowercase().cmp(&b.alias.to_lowercase()));
+        hosts.sort_by_key(|a| a.alias.to_lowercase());
         hosts
     }
 

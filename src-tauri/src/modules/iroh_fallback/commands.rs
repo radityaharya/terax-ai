@@ -78,11 +78,8 @@ impl IrohShared {
 /// provider keys - `src/modules/ai/lib/keyring.ts` on the frontend,
 /// `secrets.rs` on the backend), rather than a new storage path.
 async fn read_secret(app: &tauri::AppHandle, account: &str) -> Result<Option<String>, String> {
-    let state: tauri::State<'_, crate::modules::secrets::SecretsState> =
-        tauri::Manager::state(app);
     crate::modules::secrets::secrets_get(
         app.clone(),
-        state,
         IROH_SECRET_SERVICE.into(),
         account.into(),
     )
@@ -90,11 +87,8 @@ async fn read_secret(app: &tauri::AppHandle, account: &str) -> Result<Option<Str
 }
 
 async fn write_secret(app: &tauri::AppHandle, account: &str, value: &str) -> Result<(), String> {
-    let state: tauri::State<'_, crate::modules::secrets::SecretsState> =
-        tauri::Manager::state(app);
     crate::modules::secrets::secrets_set(
         app.clone(),
-        state,
         IROH_SECRET_SERVICE.into(),
         account.into(),
         value.into(),
@@ -103,11 +97,8 @@ async fn write_secret(app: &tauri::AppHandle, account: &str, value: &str) -> Res
 }
 
 async fn delete_secret(app: &tauri::AppHandle, account: &str) -> Result<(), String> {
-    let state: tauri::State<'_, crate::modules::secrets::SecretsState> =
-        tauri::Manager::state(app);
     crate::modules::secrets::secrets_delete(
         app.clone(),
-        state,
         IROH_SECRET_SERVICE.into(),
         account.into(),
     )

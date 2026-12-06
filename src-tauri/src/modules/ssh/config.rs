@@ -60,7 +60,7 @@ pub fn parse_ssh_config(text: &str) -> Vec<ImportedHost> {
         if line.is_empty() {
             continue;
         }
-        let mut parts = line.splitn(2, |c: char| c == ' ' || c == '\t' || c == '=');
+        let mut parts = line.splitn(2, [' ', '\t', '=']);
         let keyword = parts.next().unwrap_or("").to_ascii_lowercase();
         let rest = parts.next().unwrap_or("").trim().to_string();
         match keyword.as_str() {
