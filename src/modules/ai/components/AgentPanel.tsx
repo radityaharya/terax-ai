@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { isAcpModelId } from "@/modules/acp/modelId";
 import { useChat, type UIMessage } from "@ai-sdk/react";
 import {
   Add01Icon,
@@ -121,15 +122,20 @@ function ConnectState({ onConnect }: { onConnect: () => void }) {
       </div>
       <div className="space-y-1.5">
         <p className="text-[13px] font-medium tracking-tight">
-          Connect a model provider
+          Connect a provider or coding agent
         </p>
         <p className="max-w-[16rem] text-[12px] leading-relaxed text-muted-foreground">
-          Add any OpenAI-compatible endpoint or a local model. Your key stays in
-          your OS keychain.
+          Add an OpenAI-compatible endpoint, a local model, or a coding agent.
+          API keys stay in your OS keychain.
         </p>
       </div>
-      <Button size="sm" onClick={onConnect}>
-        Connect provider
+      <Button
+        variant="secondary"
+        size="sm"
+        className="rounded-md"
+        onClick={onConnect}
+      >
+        Connect a provider or coding agent
       </Button>
     </div>
   );
@@ -221,12 +227,13 @@ function Header({
 }) {
   const newSession = useChatStore((s) => s.newSession);
   const hasSession = useChatStore((s) => s.activeSessionId !== null);
+  const selectedModelId = useChatStore((s) => s.selectedModelId);
 
   return (
     <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border px-3">
       <div className="flex min-w-0 items-center gap-2">
         <span className="text-[12px] font-medium text-foreground">Agent</span>
-        {messages !== undefined ? (
+        {messages !== undefined && !isAcpModelId(selectedModelId) ? (
           <ContextIndicator messages={messages} />
         ) : null}
         {isBusy ? (

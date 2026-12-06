@@ -1,6 +1,7 @@
 import type { Chat, UIMessage } from "@ai-sdk/react";
 import { toast } from "sonner";
 import { create } from "zustand";
+import { killAcpSession } from "@/modules/acp/lifecycle";
 import { endpointIdForSelection } from "../config";
 import { useTodosStore } from "./todoStore";
 import type { AgentUsage } from "../lib/agent";
@@ -162,6 +163,7 @@ export function touchChat(id: string, c: Chat<UIMessage>) {
     if (useChatStore.getState().activeSessionId === oldest) break;
     flushPersistEntry(oldest);
     void chats.get(oldest)?.stop();
+    killAcpSession(oldest);
     chats.delete(oldest);
   }
 }
@@ -313,6 +315,8 @@ export const useChatStore = create<StoreState>((set, get) => ({
   },
 
   newSession: () => {
+    const prevId = get().activeSessionId;
+    if (prevId) killAcpSession(prevId);
     const id = newSessionId();
     const meta: SessionMeta = {
       id,
@@ -359,6 +363,7 @@ export const useChatStore = create<StoreState>((set, get) => ({
   deleteSession: (id) => {
     const remaining = get().sessions.filter((s) => s.id !== id);
     chats.get(id)?.stop();
+    killAcpSession(id);
     chats.delete(id);
     seedMessages.delete(id);
     const pend = pendingPersist.get(id);

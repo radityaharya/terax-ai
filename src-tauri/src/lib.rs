@@ -3,7 +3,7 @@ pub mod modules;
 #[cfg(target_os = "macos")]
 use modules::app_menu;
 use modules::{
-    agent, control, fs, git, history, iroh_fallback, lsp, net, pty, secrets, shell, ssh, vibrancy,
+    acp, agent, control, fs, git, history, iroh_fallback, lsp, net, pty, secrets, shell, ssh, vibrancy,
     workspace,
 };
 use std::path::PathBuf;
@@ -225,6 +225,9 @@ pub fn run() {
                 if let Some(state) = webview.try_state::<pty::PtyState>() {
                     state.reset_webview(webview.label());
                 }
+                if let Some(state) = webview.try_state::<acp::AcpState>() {
+                    state.reset_window(webview.label());
+                }
             }
         })
         .setup(move |_app| {
@@ -293,6 +296,7 @@ pub fn run() {
         .manage(fs::watch::FsWatchState::default())
         .manage(history::HistoryState::default())
         .manage(lsp::LspState::default())
+        .manage(acp::AcpState::default())
         .manage(fs::supersede::Supersede::default())
         .manage(fs::index::FileIndexState::default())
         .manage({
@@ -340,6 +344,9 @@ pub fn run() {
             lsp::lsp_spawn,
             lsp::lsp_send,
             lsp::lsp_kill,
+            acp::acp_spawn,
+            acp::acp_write,
+            acp::acp_kill,
             fs::search::fs_search,
             fs::search::fs_list_files,
             fs::grep::fs_grep,
@@ -455,6 +462,9 @@ pub fn run() {
                     if let Some(state) = app.try_state::<pty::PtyState>() {
                         state.destroy_webview(&label);
                     }
+                    if let Some(state) = app.try_state::<acp::AcpState>() {
+                        state.reset_window(&label);
+                    }
                 }
                 // Servers exit on stdin EOF, but destructors are not guaranteed
                 // on process exit; kill explicitly.
@@ -462,6 +472,9 @@ pub fn run() {
                     #[cfg(target_os = "macos")]
                     modules::window_presentation::macos::uninstall();
                     if let Some(state) = app.try_state::<lsp::LspState>() {
+                        state.kill_all();
+                    }
+                    if let Some(state) = app.try_state::<acp::AcpState>() {
                         state.kill_all();
                     }
                     if let Some(state) = app.try_state::<control::ControlState>() {

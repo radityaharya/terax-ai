@@ -1,9 +1,11 @@
 import type { UIMessage } from "@ai-sdk/react";
+import { acpAgentIdForSelection } from "@/modules/acp/modelId";
 import type { CustomEndpoint } from "../config";
 import { runAgentStream, type AgentUsageDelta } from "./agent";
 import type { CustomEndpointKeys } from "./keyring";
 import { formatAiError } from "./errors";
 import { native } from "./native";
+import type { Todo } from "./todos";
 import type { ToolContext } from "../tools/tools";
 
 const TERAX_MD_MAX_BYTES = 32 * 1024;
@@ -54,6 +56,7 @@ type Deps = {
   getAgentPersona: () => { name: string; instructions: string } | null;
   getLive: () => LiveSnapshot;
   onStep?: (step: string | null) => void;
+  onPlan?: (todos: Todo[]) => void;
   onUsage?: (delta: AgentUsageDelta) => void;
   onCompact?: (info: { droppedCount: number }) => void;
   onFinishMeta?: (info: { hitStepCap: boolean; finishReason: string }) => void;
@@ -68,6 +71,22 @@ type SendOptions = {
 
 export function createContextAwareTransport(deps: Deps) {
   const run = async (options: SendOptions) => {
+    const modelId = deps.getModelId();
+    const acpAgentId = acpAgentIdForSelection(modelId);
+    if (acpAgentId) {
+      const { runAcpTurnStream } = await import("@/modules/acp/client");
+      return runAcpTurnStream({
+        chatSessionId: deps.toolContext.getSessionId() ?? "default",
+        agentId: acpAgentId,
+        messages: options.messages,
+        abortSignal: options.abortSignal,
+        getCwd: () => deps.getLive().cwd,
+        getWorkspaceRoot: () => deps.getLive().workspaceRoot,
+        onStep: deps.onStep,
+        onPlan: deps.onPlan,
+      });
+    }
+
     const live = deps.getLive();
     const projectMemory = await readTeraxMd(live.workspaceRoot);
     const envBlock = formatEnvBlock(live);
@@ -77,7 +96,7 @@ export function createContextAwareTransport(deps: Deps) {
     const result = await runAgentStream({
       endpoints: deps.getEndpoints(),
       endpointKeys: deps.getEndpointKeys(),
-      modelId: deps.getModelId(),
+      modelId,
       customInstructions: deps.getCustomInstructions(),
       agentPersona: deps.getAgentPersona(),
       toolContext: deps.toolContext,

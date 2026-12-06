@@ -7,6 +7,15 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { fmtShortcut, MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
+import { type AcpAgentConfig, useAcpAgents } from "@/modules/acp/config";
+import {
+  acpAgentIdForSelection,
+  acpModelId,
+  formatAcpAgentLabel,
+  isEnabledAcpAgent,
+  workspaceLocationLabel,
+} from "@/modules/acp/modelId";
+import { AgentIcon } from "@/modules/agents/lib/agentIcon";
 import {
   type CustomEndpoint,
   endpointIdForSelection,
@@ -25,9 +34,11 @@ import {
   toggleFavoriteModel,
 } from "@/modules/ai/lib/modelPrefs";
 import { useChatStore } from "@/modules/ai/store/chatStore";
+import { useHostStore } from "@/modules/hosts";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setDefaultModel } from "@/modules/settings/store";
 import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
+import { useWorkspaceEnvStore } from "@/modules/workspace";
 import {
   AiBookIcon,
   ArrowDown01Icon,
@@ -38,6 +49,7 @@ import {
   Search01Icon,
   Settings01Icon,
   StarIcon,
+  TerminalIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -68,7 +80,9 @@ export function AiStatusBarControls({
     </button>
   );
 }
+
 type Tab = "all" | "favorites" | "recent";
+const ACP_FILTER_ID = "__acp__";
 
 export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
@@ -77,6 +91,9 @@ export function ModelDropdown() {
   const favoriteIds = usePreferencesStore((s) => s.favoriteModelIds);
   const recentIds = usePreferencesStore((s) => s.recentModelIds);
   const endpoints = usePreferencesStore((s) => s.customEndpoints);
+  const acpAgents = useAcpAgents();
+  const workspaceEnv = useWorkspaceEnvStore((s) => s.env);
+  const sshHosts = useHostStore((s) => s.hosts);
   const catalog = useEndpointCatalog((s) => s.entries);
   const loading = useEndpointCatalog((s) => s.loading);
   const loadCatalog = useEndpointCatalog((s) => s.load);
@@ -93,12 +110,30 @@ export function ModelDropdown() {
     }
   }, [open, endpoints, endpointKeys, loadCatalog]);
 
+  const enabledAcpAgents = useMemo(
+    () => acpAgents.filter(isEnabledAcpAgent),
+    [acpAgents],
+  );
+
+  const locationLabel = useMemo(
+    () => workspaceLocationLabel(workspaceEnv, sshHosts),
+    [workspaceEnv, sshHosts],
+  );
+
+  const selectedAcpId = acpAgentIdForSelection(selected);
+  const currentAcpAgent = selectedAcpId
+    ? enabledAcpAgents.find((a) => a.id === selectedAcpId)
+    : undefined;
   const selectedEndpointId = endpointIdForSelection(selected);
   const currentEndpoint = endpoints.find((e) => e.id === selectedEndpointId);
-  const currentLabel =
-    modelIdForSelection(selected) ||
-    currentEndpoint?.name ||
-    "No model selected";
+  const currentLabel = currentAcpAgent
+    ? formatAcpAgentLabel(
+        currentAcpAgent.name || currentAcpAgent.command,
+        locationLabel,
+      )
+    : modelIdForSelection(selected) ||
+      currentEndpoint?.name ||
+      "No model selected";
 
   const groups = useMemo(() => {
     return endpoints.map((ep) => ({
@@ -107,7 +142,47 @@ export function ModelDropdown() {
     }));
   }, [endpoints, catalog]);
 
+  const filteredAcpAgents = useMemo(() => {
+    if (activeEndpoint !== null && activeEndpoint !== ACP_FILTER_ID) {
+      return [];
+    }
+    const q = search.trim().toLowerCase();
+    let rows = [...enabledAcpAgents];
+    if (tab === "favorites") {
+      rows = rows.filter((a) => favoriteIds.includes(acpModelId(a.id)));
+    } else if (tab === "recent") {
+      const order = new Map(recentIds.map((id, i) => [id, i]));
+      rows = rows
+        .filter((a) => order.has(acpModelId(a.id)))
+        .sort(
+          (a, b) =>
+            (order.get(acpModelId(a.id)) ?? 0) -
+            (order.get(acpModelId(b.id)) ?? 0),
+        );
+    }
+    if (q) {
+      const locLower = locationLabel.toLowerCase();
+      rows = rows.filter(
+        (a) =>
+          a.name.toLowerCase().includes(q) ||
+          a.command.toLowerCase().includes(q) ||
+          locLower.includes(q) ||
+          "coding agents".includes(q),
+      );
+    }
+    return rows;
+  }, [
+    activeEndpoint,
+    enabledAcpAgents,
+    favoriteIds,
+    locationLabel,
+    recentIds,
+    search,
+    tab,
+  ]);
+
   const filtered = useMemo(() => {
+    if (activeEndpoint === ACP_FILTER_ID) return [];
     const q = search.trim().toLowerCase();
     let rows = groups.flatMap((g) =>
       g.models.map((m) => ({ endpoint: g.endpoint, model: m })),
@@ -145,6 +220,15 @@ export function ModelDropdown() {
     setSelected(selection);
     void setDefaultModel(selection);
     void pushRecentModel(selection);
+    setOpen(false);
+  };
+
+  const pickAcp = (agent: AcpAgentConfig) => {
+    const selection = acpModelId(agent.id);
+    setSelected(selection);
+    void setDefaultModel(selection);
+    void pushRecentModel(selection);
+    setOpen(false);
   };
 
   return (
@@ -182,7 +266,7 @@ export function ModelDropdown() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.stopPropagation()}
-            placeholder="Search models"
+            placeholder="Search models or coding agents"
             className="w-full bg-transparent text-xs outline-none placeholder:text-muted-foreground/60"
           />
         </div>
@@ -214,10 +298,18 @@ export function ModelDropdown() {
           <div className="flex w-11 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/70 bg-muted/20 py-1.5">
             <ProviderPill
               icon={AiBookIcon}
-              title="All endpoints"
+              title="All providers"
               active={activeEndpoint === null}
               onClick={() => setActiveEndpoint(null)}
             />
+            {enabledAcpAgents.length > 0 ? (
+              <ProviderPill
+                icon={TerminalIcon}
+                title="Coding agents"
+                active={activeEndpoint === ACP_FILTER_ID}
+                onClick={() => setActiveEndpoint(ACP_FILTER_ID)}
+              />
+            ) : null}
             {endpoints.map((ep) => (
               <ProviderPill
                 key={ep.id}
@@ -230,35 +322,72 @@ export function ModelDropdown() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            {endpoints.length === 0 ? (
+            {endpoints.length === 0 && enabledAcpAgents.length === 0 ? (
               <EmptyEndpointCTA />
-            ) : filtered.length === 0 ? (
+            ) : filteredAcpAgents.length === 0 && filtered.length === 0 ? (
               <div className="flex items-center justify-center px-4 py-10 text-xs text-muted-foreground/70">
                 {Object.values(loading).some(Boolean)
-                  ? "Loading models…"
+                  ? "Loading models..."
                   : tab === "favorites"
-                    ? "No favorites yet — star a model to pin it here."
+                    ? "No favorites yet. Star a model or coding agent to pin it here."
                     : tab === "recent"
-                      ? "No recently-used models."
-                      : "No models match."}
+                      ? "No recently-used models or coding agents."
+                      : "No models or coding agents match."}
               </div>
             ) : (
-              filtered.map(({ endpoint, model }) => {
-                const favoriteKey = modelSelectionKey(endpoint.id, model.id);
-                return (
-                  <ModelRow
-                    key={`${endpoint.id}:${model.id}`}
-                    model={model}
-                    endpoint={endpoint}
-                    selected={favoriteKey === selected}
-                    favorite={favoriteIds.includes(favoriteKey)}
-                    onPick={() => pick(endpoint, model)}
-                    onToggleFavorite={() =>
-                      void toggleFavoriteModel(favoriteKey)
-                    }
-                  />
-                );
-              })
+              <>
+                {filteredAcpAgents.length > 0 ? (
+                  <div>
+                    <div className="px-3 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
+                      Coding agents
+                    </div>
+                    {filteredAcpAgents.map((agent) => {
+                      const selectionKey = acpModelId(agent.id);
+                      return (
+                        <AcpAgentRow
+                          key={selectionKey}
+                          agent={agent}
+                          locationLabel={locationLabel}
+                          selected={selectionKey === selected}
+                          favorite={favoriteIds.includes(selectionKey)}
+                          onPick={() => pickAcp(agent)}
+                          onToggleFavorite={() =>
+                            void toggleFavoriteModel(selectionKey)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                ) : null}
+                {filtered.length > 0 ? (
+                  <div>
+                    {filteredAcpAgents.length > 0 ? (
+                      <div className="mt-1 border-t border-border/50 px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
+                        Models
+                      </div>
+                    ) : null}
+                    {filtered.map(({ endpoint, model }) => {
+                      const favoriteKey = modelSelectionKey(
+                        endpoint.id,
+                        model.id,
+                      );
+                      return (
+                        <ModelRow
+                          key={`${endpoint.id}:${model.id}`}
+                          model={model}
+                          endpoint={endpoint}
+                          selected={favoriteKey === selected}
+                          favorite={favoriteIds.includes(favoriteKey)}
+                          onPick={() => pick(endpoint, model)}
+                          onToggleFavorite={() =>
+                            void toggleFavoriteModel(favoriteKey)
+                          }
+                        />
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         </div>
@@ -276,7 +405,7 @@ function EmptyEndpointCTA() {
     >
       <HugeiconsIcon icon={Settings01Icon} size={13} strokeWidth={1.75} />
       <span className="flex-1 truncate">
-        Add an OpenAI-compatible endpoint to pick a model.
+        Add a provider or coding agent to get started.
       </span>
       <span className="shrink-0 text-[10px] underline-offset-2 group-hover:underline">
         Open
@@ -351,6 +480,81 @@ function ProviderPill({
         <ModelLogo providerId={providerId ?? undefined} size={16} />
       )}
     </button>
+  );
+}
+
+function AcpAgentRow({
+  agent,
+  locationLabel,
+  selected,
+  favorite,
+  onPick,
+  onToggleFavorite,
+}: {
+  agent: AcpAgentConfig;
+  locationLabel: string;
+  selected: boolean;
+  favorite: boolean;
+  onPick: () => void;
+  onToggleFavorite: () => void;
+}) {
+  const displayName = agent.name.trim() || agent.command;
+  const fullLabel = formatAcpAgentLabel(displayName, locationLabel);
+  return (
+    <DropdownMenuItem
+      onSelect={(e) => {
+        e.preventDefault();
+        onPick();
+      }}
+      className={cn(
+        "group mx-1 my-0.5 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5",
+        selected ? "bg-accent/60 text-foreground" : "text-foreground/85",
+      )}
+    >
+      <button
+        type="button"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          onToggleFavorite();
+        }}
+        title={favorite ? "Unfavorite" : "Favorite"}
+        className={cn(
+          "shrink-0 rounded p-0.5 transition-colors",
+          favorite
+            ? "text-amber-500"
+            : "text-muted-foreground/40 hover:text-amber-500",
+        )}
+      >
+        <HugeiconsIcon
+          icon={StarIcon}
+          size={12}
+          strokeWidth={favorite ? 2 : 1.75}
+          className={favorite ? "fill-amber-500" : ""}
+        />
+      </button>
+
+      <AgentIcon
+        agent={agent.preset ?? displayName}
+        size={13}
+        className="shrink-0 text-muted-foreground"
+      />
+
+      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
+        <span className="truncate text-[12px] font-medium leading-none">
+          {fullLabel}
+        </span>
+      </div>
+
+      {selected ? (
+        <HugeiconsIcon
+          icon={Tick01Icon}
+          size={13}
+          strokeWidth={2}
+          className="shrink-0 text-foreground"
+        />
+      ) : null}
+    </DropdownMenuItem>
   );
 }
 
@@ -455,7 +659,7 @@ function ModelLogo({
   }
   // models.dev logos are single-path `fill="currentColor"` SVGs. Loaded as an
   // <img> they resolve to black (invisible on dark themes), so mask them and
-  // paint with currentColor instead — the logo then follows the text color.
+  // paint with currentColor instead.
   return (
     <span
       aria-hidden

@@ -3,6 +3,8 @@ import {
   type ChatTransport,
   lastAssistantMessageIsCompleteWithApprovalResponses,
 } from "ai";
+import { acpAgentsStore } from "@/modules/acp/config";
+import { acpAgentIdForSelection, isEnabledAcpAgent } from "@/modules/acp/modelId";
 import { endpointIdForSelection, modelIdForSelection } from "../config";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { BUILTIN_AGENTS } from "../lib/agents";
@@ -11,6 +13,7 @@ import { usePlanStore } from "./planStore";
 import { createContextAwareTransport } from "../lib/transport";
 import type { ToolContext } from "../tools/tools";
 import { chats, seedMessages, touchChat, useChatStore } from "./chatStore";
+import { useTodosStore } from "./todoStore";
 
 function makeChat(sessionId: string): Chat<UIMessage> {
   const readCache = new Map<string, { size: number; hash: number }>();
@@ -56,6 +59,9 @@ function makeChat(sessionId: string): Chat<UIMessage> {
     getPlanMode: () => usePlanStore.getState().active,
     onStep: (step) => {
       useChatStore.getState().patchAgentMeta({ step });
+    },
+    onPlan: (todos) => {
+      useTodosStore.getState().setTodos(sessionId, todos);
     },
     onCompact: (info) => {
       useChatStore.getState().patchAgentMeta({
@@ -111,6 +117,16 @@ export async function sendMessage(text: string): Promise<boolean> {
   const state = useChatStore.getState();
   const sessionId = state.activeSessionId;
   if (!sessionId) return false;
+  const acpAgentId = acpAgentIdForSelection(state.selectedModelId);
+  if (acpAgentId) {
+    const agent = acpAgentsStore
+      .getState()
+      .agents.find((a) => a.id === acpAgentId);
+    if (!agent || !isEnabledAcpAgent(agent)) return false;
+    const c = getOrCreateChat(sessionId);
+    await c.sendMessage({ text });
+    return true;
+  }
   const endpoints = usePreferencesStore.getState().customEndpoints;
   const ep = endpoints.find(
     (e) => e.id === endpointIdForSelection(state.selectedModelId),

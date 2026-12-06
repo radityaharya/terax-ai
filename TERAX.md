@@ -29,6 +29,8 @@ Verify before claiming done:
 
 A change to a core subsystem (terminal/shell spawn, workspace auth, git, fs, IPC or AI tool surface) needs a test that locks the invariant.
 
+Agent tooling on Windows: never search with `Select-String`, `Get-ChildItem -Recurse` or `findstr` in the shell; they crawl `node_modules` and `src-tauri/target` (many GB) or block on stdin and hang. Use the agent's grep/glob/read tools, or `rg` scoped to `src`/`src-tauri/src`/`src-tauri/crates`. Trim long build output with `| Select -Last 40`, not by piping it through a filter.
+
 ## Terminal migration status
 
 libghostty-vt is the only terminal model. WebGPU is the default renderer and

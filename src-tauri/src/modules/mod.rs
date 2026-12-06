@@ -1,3 +1,4 @@
+pub mod acp;
 pub mod agent;
 pub mod ai_sessions;
 #[cfg(target_os = "macos")]

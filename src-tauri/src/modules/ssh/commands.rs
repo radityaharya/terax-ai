@@ -657,11 +657,12 @@ impl Drop for EnsureHold<'_> {
 
 fn bundled_remote_bin() -> Option<std::path::PathBuf> {
     // Dev + release both stage the agent under src-tauri/binaries/.
+    // Static musl first: it runs on any glibc, the gnu build only on hosts at least as new as the builder.
     let candidates = [
-        "x86_64-unknown-linux-gnu",
-        "aarch64-unknown-linux-gnu",
         "x86_64-unknown-linux-musl",
         "aarch64-unknown-linux-musl",
+        "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-gnu",
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries");
     candidates

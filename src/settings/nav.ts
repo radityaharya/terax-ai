@@ -56,9 +56,10 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         id: "models",
-        label: "Models",
+        label: "Providers",
         icon: AiScanIcon,
-        keywords: "endpoint api key openai autocomplete llm provider",
+        keywords:
+          "models endpoint api key openai anthropic openrouter ollama autocomplete llm provider acp coding agent claude code codex gemini opencode default chat model",
       },
       {
         id: "agents",

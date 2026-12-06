@@ -1,9 +1,26 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { useStore } from "zustand";
+import {
+  type AcpAgentConfig,
+  acpAgentsStore,
+  useAcpAgents,
+} from "@/modules/acp/config";
+import {
+  acpAgentIdForSelection,
+  acpModelId,
+  hasConfiguredAcpAgent,
+  isAcpModelId,
+  isEnabledAcpAgent,
+} from "@/modules/acp/modelId";
 import { firePendingReviewForSession } from "@/modules/agents/lib/review";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { onKeysChanged } from "@/modules/settings/store";
-import { endpointConfigured, parseModelSelectionKey } from "../config";
+import {
+  type CustomEndpoint,
+  endpointConfigured,
+  parseModelSelectionKey,
+} from "../config";
 import {
   getAllCustomEndpointKeys,
   hasConfiguredEndpoint,
@@ -11,6 +28,59 @@ import {
 import { useAgentsStore } from "../store/agentsStore";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
+
+export function computeHasComposer(
+  customEndpoints: readonly CustomEndpoint[],
+  acpAgents: readonly AcpAgentConfig[],
+): boolean {
+  return (
+    hasConfiguredEndpoint(customEndpoints) || hasConfiguredAcpAgent(acpAgents)
+  );
+}
+
+export function resolveDefaultSelection(opts: {
+  prefDefaultModel: string;
+  currentSelectedModelId: string;
+  customEndpoints: readonly CustomEndpoint[];
+  acpAgents: readonly AcpAgentConfig[];
+}): string | null {
+  const {
+    prefDefaultModel,
+    currentSelectedModelId,
+    customEndpoints,
+    acpAgents,
+  } = opts;
+  const enabledAgents = acpAgents.filter(isEnabledAcpAgent);
+
+  if (isAcpModelId(prefDefaultModel)) {
+    const agentId = acpAgentIdForSelection(prefDefaultModel);
+    if (agentId && enabledAgents.some((a) => a.id === agentId)) {
+      return currentSelectedModelId === prefDefaultModel
+        ? null
+        : prefDefaultModel;
+    }
+  }
+
+  const parsed = parseModelSelectionKey(prefDefaultModel);
+  if (parsed) {
+    const configured = customEndpoints.filter(endpointConfigured);
+    if (configured.some((e) => e.id === parsed.endpointId)) {
+      return currentSelectedModelId === prefDefaultModel
+        ? null
+        : prefDefaultModel;
+    }
+  }
+
+  if (
+    !currentSelectedModelId &&
+    !hasConfiguredEndpoint(customEndpoints) &&
+    enabledAgents.length > 0
+  ) {
+    return acpModelId(enabledAgents[0].id);
+  }
+
+  return null;
+}
 
 /**
  * Startup wiring for the AI subsystem: loads endpoint keys (and keeps them in
@@ -32,7 +102,9 @@ export function useAiBootstrap(): {
   }, [activeSessionId]);
 
   const customEndpoints = usePreferencesStore((s) => s.customEndpoints);
-  const hasComposer = hasConfiguredEndpoint(customEndpoints);
+  const acpAgents = useAcpAgents();
+  const acpHydrated = useStore(acpAgentsStore, (s) => s.hydrated);
+  const hasComposer = computeHasComposer(customEndpoints, acpAgents);
 
   const prefsHydrated = usePreferencesStore((s) => s.hydrated);
   const [keysLoaded, setKeysLoaded] = useState(false);
@@ -64,14 +136,22 @@ export function useAiBootstrap(): {
     void initPrefs();
   }, [initPrefs]);
   useEffect(() => {
-    if (!prefsHydrated) return;
-    const parsed = parseModelSelectionKey(prefDefaultModel);
-    if (!parsed) return;
-    const configured = customEndpoints.filter(endpointConfigured);
-    if (!configured.some((e) => e.id === parsed.endpointId)) return;
-    if (useChatStore.getState().selectedModelId === prefDefaultModel) return;
-    setSelectedModelId(prefDefaultModel);
-  }, [prefsHydrated, prefDefaultModel, customEndpoints, setSelectedModelId]);
+    if (!prefsHydrated && !acpHydrated) return;
+    const next = resolveDefaultSelection({
+      prefDefaultModel,
+      currentSelectedModelId: useChatStore.getState().selectedModelId,
+      customEndpoints,
+      acpAgents,
+    });
+    if (next) setSelectedModelId(next);
+  }, [
+    prefsHydrated,
+    acpHydrated,
+    prefDefaultModel,
+    customEndpoints,
+    acpAgents,
+    setSelectedModelId,
+  ]);
 
   useEffect(() => {
     void hydrateSessions().catch((error: unknown) => {

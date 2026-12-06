@@ -1,3 +1,5 @@
+import { isAcpModelId } from "@/modules/acp/modelId";
+
 export const KEYRING_SERVICE = "terax-ai";
 
 /** Terax supports exactly one provider family: OpenAI-compatible endpoints.
@@ -175,7 +177,7 @@ export function resolveModel(
 }
 
 export function isKnownModelId(id: string): boolean {
-  return id === "" || isModelSelection(id);
+  return id === "" || isModelSelection(id) || isAcpModelId(id);
 }
 
 const FREEFORM_PROVIDERS: ReadonlySet<ProviderId> = new Set([

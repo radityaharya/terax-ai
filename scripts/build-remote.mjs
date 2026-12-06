@@ -38,8 +38,31 @@ function requireArtifact(path, label) {
 
 // The remote agent targets Linux servers. Cross-compile with e.g.
 // TERAX_REMOTE_TARGET=x86_64-unknown-linux-musl (needs rustup target add).
+// On Windows it builds the static musl agent inside WSL (zig + cargo-zigbuild).
 const target =
-  process.env.TERAX_REMOTE_TARGET?.trim() || "x86_64-unknown-linux-gnu";
+  process.env.TERAX_REMOTE_TARGET?.trim() ||
+  (process.platform === "win32"
+    ? "x86_64-unknown-linux-musl"
+    : "x86_64-unknown-linux-gnu");
+
+if (process.platform === "win32") {
+  const toWsl = (p) =>
+    `/mnt/${p[0].toLowerCase()}${p.slice(2).replaceAll("\\", "/")}`;
+  const distro = process.env.TERAX_REMOTE_WSL_DISTRO?.trim();
+  run("wsl.exe", [
+    ...(distro ? ["-d", distro] : []),
+    "--",
+    "bash",
+    toWsl(join(root, "scripts", "build-remote-wsl.sh")),
+    toWsl(root),
+    target,
+    release ? "release" : "debug",
+  ]);
+  const destination = join(tauriDir, "binaries", `terax-remote-${target}`);
+  requireArtifact(destination, "Prepared remote agent");
+  console.log(`Prepared ${destination.slice(root.length + 1)}`);
+  process.exit(0);
+}
 const cargoArgs = [
   "build",
   "--locked",

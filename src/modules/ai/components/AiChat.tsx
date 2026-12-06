@@ -46,7 +46,10 @@ import type {
   UIMessage,
   UIMessagePart,
 } from "ai";
+import { respondAcpPermissionBoolean } from "@/modules/acp/permissions";
+import { isAcpToolName } from "@/modules/acp/updates";
 import { memo, useCallback, useMemo } from "react";
+import { AcpToolCard } from "./AcpToolCard";
 import { AiToolApproval } from "./AiToolApproval";
 import { estimateMessageHeight } from "./messageHeightEstimate";
 
@@ -207,7 +210,10 @@ export function AiChatView({
     !isBusy && hitStepCap && lastMessage?.role === "assistant";
 
   const onApproval = useCallback(
-    (id: string, approved: boolean) => addToolApprovalResponse({ id, approved }),
+    (id: string, approved: boolean) => {
+      if (respondAcpPermissionBoolean(id, approved)) return;
+      return addToolApprovalResponse({ id, approved });
+    },
     [addToolApprovalResponse],
   );
 
@@ -691,6 +697,19 @@ const RenderedTool = memo(function RenderedTool({
         part={part as Extract<ToolUIPart, { state: "approval-requested" }>}
         toolName={toolName}
         onRespond={(approved) => onApproval(part.approval.id, approved)}
+      />
+    );
+  }
+
+  if (isAcpToolName(toolName)) {
+    return (
+      <AcpToolCard
+        toolName={toolName}
+        state={part.state}
+        title={"title" in part ? part.title : undefined}
+        input={part.input}
+        output={"output" in part ? part.output : undefined}
+        errorText={"errorText" in part ? part.errorText : undefined}
       />
     );
   }

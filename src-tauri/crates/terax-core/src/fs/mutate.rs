@@ -138,8 +138,10 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
 pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     let from = c_path(from)?;
     let to = c_path(to)?;
+    // Raw syscall: older musl (the static remote-agent build) has no renameat2 wrapper.
     let result = unsafe {
-        libc::renameat2(
+        libc::syscall(
+            libc::SYS_renameat2,
             libc::AT_FDCWD,
             from.as_ptr(),
             libc::AT_FDCWD,

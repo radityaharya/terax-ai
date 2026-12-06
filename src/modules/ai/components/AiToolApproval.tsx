@@ -1,11 +1,20 @@
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
+  type AcpPermissionOption,
+  type PendingAcpPermission,
+  selectAcpPermission,
+  useAcpPermissionsStore,
+} from "@/modules/acp/permissions";
+import {
   Cancel01Icon,
+  Delete02Icon,
   Edit02Icon,
+  File01Icon,
   FileEditIcon,
   FilePlusIcon,
   FolderAddIcon,
+  GlobalSearchIcon,
   TerminalIcon,
   Tick02Icon,
   ToolsIcon,
@@ -30,7 +39,24 @@ const TOOL_META: Record<string, { label: string; icon: typeof FilePlusIcon }> =
     bash_background: { label: "Spawn background process", icon: TerminalIcon },
   };
 
+const ACP_KIND_ICON: Record<string, typeof ToolsIcon> = {
+  read: File01Icon,
+  edit: FileEditIcon,
+  delete: Delete02Icon,
+  move: FileEditIcon,
+  search: GlobalSearchIcon,
+  execute: TerminalIcon,
+  fetch: GlobalSearchIcon,
+};
+
 function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
+  const approvalId = part.approval.id;
+  const acpPerm = useAcpPermissionsStore((s) => s.pending[approvalId]);
+
+  if (acpPerm) {
+    return <AcpPermissionCard permission={acpPerm} />;
+  }
+
   const meta = TOOL_META[toolName];
   const label = meta?.label ?? toolName;
   const Icon = meta?.icon ?? ToolsIcon;
@@ -63,7 +89,7 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
           size="sm"
           variant="ghost"
           onClick={() => onRespond(false)}
-          className="h-7 gap-1.5 text-[11px]"
+          className="h-7 gap-1.5 rounded-md text-[11px]"
         >
           <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
           Deny
@@ -72,7 +98,7 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
           size="sm"
           variant="default"
           onClick={() => onRespond(true)}
-          className="h-7 gap-1.5 text-[11px]"
+          className="h-7 gap-1.5 rounded-md text-[11px]"
         >
           <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} />
           Approve
@@ -82,10 +108,92 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
   );
 }
 
+function optionVariant(
+  kind: AcpPermissionOption["kind"],
+): "default" | "secondary" | "ghost" {
+  if (kind === "allow_once") return "default";
+  if (kind === "allow_always") return "secondary";
+  return "ghost";
+}
+
+function AcpPermissionCard({
+  permission,
+}: {
+  permission: PendingAcpPermission;
+}) {
+  const Icon = (permission.kind && ACP_KIND_ICON[permission.kind]) || ToolsIcon;
+  const hasLocations = (permission.locations?.length ?? 0) > 0;
+  const hasRawInput =
+    permission.rawInput !== undefined && permission.rawInput !== null;
+
+  return (
+    <div className="rounded-lg border border-border bg-card shadow-sm">
+      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+        <span className="size-1.5 shrink-0 rounded-full bg-amber-500 terax-attention-pulse" />
+        <HugeiconsIcon
+          icon={Icon}
+          size={13}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground"
+        />
+        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
+          {permission.title}
+        </span>
+        <span className="shrink-0 text-[10px] text-muted-foreground">
+          needs approval
+        </span>
+      </div>
+
+      {hasLocations || hasRawInput ? (
+        <div className="space-y-1.5 px-3 py-2.5">
+          {hasLocations ? (
+            <div className="space-y-0.5 font-mono text-[11px] text-muted-foreground">
+              {permission.locations?.map((loc, idx) => (
+                <div key={`${loc.path}-${loc.line ?? idx}`} className="truncate">
+                  {loc.line != null ? `${loc.path}:${loc.line}` : loc.path}
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {hasRawInput ? (
+            <pre className="max-h-40 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+              {typeof permission.rawInput === "string"
+                ? permission.rawInput
+                : JSON.stringify(permission.rawInput, null, 2)}
+            </pre>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/60 px-3 py-2">
+        {permission.options.map((opt) => {
+          const isReject =
+            opt.kind === "reject_once" || opt.kind === "reject_always";
+          return (
+            <Button
+              key={opt.optionId}
+              size="sm"
+              variant={optionVariant(opt.kind)}
+              onClick={() =>
+                selectAcpPermission(permission.approvalId, opt.optionId)
+              }
+              className="h-7 gap-1.5 rounded-md text-[11px]"
+            >
+              <HugeiconsIcon
+                icon={isReject ? Cancel01Icon : Tick02Icon}
+                size={12}
+                strokeWidth={2}
+              />
+              {opt.name}
+            </Button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export const AiToolApproval = memo(AiToolApprovalImpl, (a, b) => {
-  // The approval card never changes content for a given approvalId — once
-  // the model has emitted the approval-requested part with its input, we
-  // don't want to re-render on every downstream token.
   return (
     a.toolName === b.toolName &&
     a.part.approval.id === b.part.approval.id &&
@@ -119,10 +227,6 @@ function PreviewBlock({
       </div>
     );
   }
-  // For file mutations we deliberately do NOT preview content here —
-  // streamed write/edit content thrashes the UI and the AI diff tab is the
-  // authoritative place to review the change. Show just the path + a
-  // one-line size hint so the user knows what's being touched.
   if (toolName === "write_file") {
     const content = typeof input.content === "string" ? input.content : "";
     const lines = content ? content.split("\n").length : 0;
@@ -147,7 +251,7 @@ function PreviewBlock({
           {input.replace_all ? " · replace all" : ""}
         </div>
         <div className="text-[10.5px] text-muted-foreground/80">
-          −{removed} / +{added} line{added === 1 && removed === 1 ? "" : "s"} ·
+          -{removed} / +{added} line{added === 1 && removed === 1 ? "" : "s"} ·
           review in the diff tab
         </div>
       </div>
@@ -180,4 +284,3 @@ function PreviewBlock({
     </pre>
   );
 }
-

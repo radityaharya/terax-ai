@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -6,72 +5,66 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { cn } from "@/lib/utils";
+import { type AcpAgentConfig, acpAgentsStore, useAcpAgents } from "@/modules/acp/config";
 import {
   type CustomEndpoint,
   DEFAULT_COMPAT_ENDPOINT_NAME,
-  type EndpointModel,
-  endpointConfigured,
   endpointIdForSelection,
-  modelIdForSelection,
-  modelSelectionKey,
 } from "@/modules/ai/config";
+import { useEndpointCatalog } from "@/modules/ai/lib/endpointCatalog";
 import {
   clearCustomEndpointKey,
-  getAllCustomEndpointKeys,
   type CustomEndpointKeys,
+  getAllCustomEndpointKeys,
   setCustomEndpointKey,
 } from "@/modules/ai/lib/keyring";
-import { useEndpointCatalog } from "@/modules/ai/lib/endpointCatalog";
-import { pushRecentModel } from "@/modules/ai/lib/modelPrefs";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import {
-  type AutocompleteTrigger,
   emitKeysChanged,
-  setAutocompleteEnabled,
   setAutocompleteEndpointId,
   setAutocompleteModelId,
-  setAutocompleteTrigger,
   setCustomEndpoints,
-  setDefaultModel,
 } from "@/modules/settings/store";
-import {
-  Add01Icon,
-  ArrowDown01Icon,
-  ArrowUpRight01Icon,
-  Cancel01Icon,
-  CheckmarkCircle02Icon,
-  ChevronDown,
-} from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { invoke } from "@tauri-apps/api/core";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
-import { ProviderIcon } from "../components/ProviderIcon";
 import { SectionHeader } from "../components/SectionHeader";
+import { SettingsGroup } from "../components/SettingRow";
+import { AcpAgentDialog } from "./providers/AcpAgentDialog";
 import {
-  GroupHeading,
-  SettingRow,
-  SettingsGroup,
-} from "../components/SettingRow";
+  ApiProviderDialog,
+  type ApiProviderSubmit,
+} from "./providers/ApiProviderDialog";
+import { ConfirmRemoveDialog } from "./providers/ConfirmRemoveDialog";
+import { DefaultsGroup } from "./providers/DefaultsGroup";
+import { endpointStatus } from "./providers/endpointStatus";
+import {
+  AcpAgentRow,
+  ApiProviderRow,
+  EmptyGroup,
+} from "./providers/ProviderRows";
 
-type Catalog = ReturnType<typeof useEndpointCatalog.getState>["entries"];
+type ApiDialog = { mode: "add" } | { mode: "edit"; id: string } | null;
+type AcpDialog = { mode: "add" } | { mode: "edit"; id: string } | null;
+type Removal =
+  | { kind: "api"; endpoint: CustomEndpoint }
+  | { kind: "acp"; agent: AcpAgentConfig }
+  | null;
+
+const endpointLabel = (ep: CustomEndpoint) =>
+  ep.name || ep.baseURL || DEFAULT_COMPAT_ENDPOINT_NAME;
 
 export function ModelsSection() {
   const endpoints = usePreferencesStore((s) => s.customEndpoints);
-  const [epKeys, setEpKeys] = useState<CustomEndpointKeys>({});
+  const agents = useAcpAgents();
   const catalog = useEndpointCatalog((s) => s.entries);
+  const loading = useEndpointCatalog((s) => s.loading);
   const loadCatalog = useEndpointCatalog((s) => s.load);
+  const [epKeys, setEpKeys] = useState<CustomEndpointKeys>({});
+  const [apiDialog, setApiDialog] = useState<ApiDialog>(null);
+  const [acpDialog, setAcpDialog] = useState<AcpDialog>(null);
+  const [removal, setRemoval] = useState<Removal>(null);
 
   useEffect(() => {
     void getAllCustomEndpointKeys(endpoints).then(setEpKeys);
@@ -83,20 +76,32 @@ export function ModelsSection() {
     }
   }, [endpoints, epKeys, loadCatalog]);
 
-  const addEndpoint = async () => {
-    const ep: CustomEndpoint = {
-      id: crypto.randomUUID().slice(0, 8),
-      name: "",
-      baseURL: "",
-      contextLimit: 128_000,
+  const saveEndpoint = async (id: string | null, v: ApiProviderSubmit) => {
+    const endpointId = id ?? crypto.randomUUID().slice(0, 8);
+    const existing = endpoints.find((e) => e.id === endpointId);
+    const next: CustomEndpoint = {
+      id: endpointId,
+      name: v.name,
+      baseURL: v.baseURL,
+      contextLimit: v.contextLimit,
     };
-    await setCustomEndpoints([...endpoints, ep]);
-  };
-
-  const updateEndpoint = async (id: string, patch: Partial<CustomEndpoint>) => {
+    const previousKey = epKeys[endpointId] ?? null;
+    if (v.apiKey) {
+      if (v.apiKey !== previousKey) {
+        await setCustomEndpointKey(endpointId, v.apiKey);
+        await emitKeysChanged();
+      }
+    } else if (previousKey) {
+      await clearCustomEndpointKey(endpointId);
+      await emitKeysChanged();
+    }
+    setEpKeys((prev) => ({ ...prev, [endpointId]: v.apiKey || null }));
     await setCustomEndpoints(
-      endpoints.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      existing
+        ? endpoints.map((e) => (e.id === endpointId ? next : e))
+        : [...endpoints, next],
     );
+    void loadCatalog(next, v.apiKey || null, true);
   };
 
   const removeEndpoint = async (id: string) => {
@@ -110,577 +115,170 @@ export function ModelsSection() {
     if (endpointIdForSelection(selectedModelId) === id) {
       setSelectedModelId("");
     }
+    const prefs = usePreferencesStore.getState();
+    if (prefs.autocompleteEndpointId === id) {
+      void setAutocompleteEndpointId("");
+      void setAutocompleteModelId("");
+    }
     await setCustomEndpoints(endpoints.filter((e) => e.id !== id));
   };
 
-  const saveEndpointKey = async (id: string, value: string) => {
-    await setCustomEndpointKey(id, value);
-    setEpKeys((prev) => ({ ...prev, [id]: value }));
-    await emitKeysChanged();
-  };
+  const editingEndpoint =
+    apiDialog?.mode === "edit"
+      ? endpoints.find((e) => e.id === apiDialog.id)
+      : undefined;
+  const editingAgent =
+    acpDialog?.mode === "edit"
+      ? agents.find((a) => a.id === acpDialog.id)
+      : undefined;
 
-  const clearEndpointKey = async (id: string) => {
-    await clearCustomEndpointKey(id);
-    setEpKeys((prev) => ({ ...prev, [id]: null }));
-    await emitKeysChanged();
-  };
+  const openAddApi = () => setApiDialog({ mode: "add" });
+  const openAddAcp = () => setAcpDialog({ mode: "add" });
 
   return (
     <div className="flex flex-col gap-7">
       <SectionHeader
-        title="Models"
-        description="Connect any OpenAI-compatible endpoint. Models are discovered from {baseURL}/models; keys live in your OS keychain."
+        title="Providers"
+        description="Connect model APIs or local coding agents. Keys are stored in your OS keychain."
+        action={
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button className="gap-1.5 text-[13px]">
+                <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={2} />
+                Add provider
+                <HugeiconsIcon
+                  icon={ArrowDown01Icon}
+                  size={12}
+                  strokeWidth={2}
+                  className="opacity-70"
+                />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-56 rounded-lg p-1">
+              <DropdownMenuItem
+                className="flex-col items-start gap-0 rounded-md px-2.5 py-1.5"
+                onSelect={openAddApi}
+              >
+                <span className="text-[13px]">API provider</span>
+                <span className="text-[12px] font-normal text-muted-foreground">
+                  OpenAI, OpenRouter, Ollama, any compatible URL
+                </span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                className="flex-col items-start gap-0 rounded-md px-2.5 py-1.5"
+                onSelect={openAddAcp}
+              >
+                <span className="text-[13px]">Coding agent</span>
+                <span className="text-[12px] font-normal text-muted-foreground">
+                  Claude Code, Codex, Gemini CLI, OpenCode
+                </span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
       />
 
-      <DefaultsBlock catalog={catalog} />
-      <AutocompleteBlock catalog={catalog} />
-
-      <div className="flex flex-col gap-2">
-        <GroupHeading
-          title="Endpoints"
-          action={
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => void addEndpoint()}
-              className="h-7 gap-1.5 px-2.5 text-[12px]"
-            >
-              <HugeiconsIcon icon={Add01Icon} size={12} strokeWidth={2} />
-              Add endpoint
-            </Button>
-          }
-        />
-
+      <SettingsGroup title="API providers">
         {endpoints.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border/60 bg-card/40 px-4 py-8 text-center">
-            <p className="text-[13px] text-muted-foreground">
-              No endpoints connected yet.
-            </p>
-            <p className="mt-0.5 text-[12px] text-muted-foreground/70">
-              Add an OpenAI-compatible base URL (OpenAI, OpenRouter, vLLM, …).
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {endpoints.map((ep) => (
-              <EndpointCard
-                key={ep.id}
-                endpoint={ep}
-                apiKey={epKeys[ep.id] ?? null}
-                onUpdate={(patch) => updateEndpoint(ep.id, patch)}
-                onSaveKey={(v) => saveEndpointKey(ep.id, v)}
-                onClearKey={() => clearEndpointKey(ep.id)}
-                onRemove={() => removeEndpoint(ep.id)}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function DefaultsBlock({ catalog }: { catalog: Catalog }) {
-  const endpoints = usePreferencesStore((s) => s.customEndpoints);
-  const defaultModel = usePreferencesStore((s) => s.defaultModelId);
-  const setSelected = useChatStore((s) => s.setSelectedModelId);
-  const configured = endpoints.filter(endpointConfigured);
-  const defaultEndpointId = endpointIdForSelection(defaultModel);
-  const selectedModel = modelIdForSelection(defaultModel);
-  const defaultEndpointExists = endpoints.some(
-    (e) => e.id === defaultEndpointId,
-  );
-  const label =
-    defaultEndpointExists && selectedModel
-      ? selectedModel
-      : "No model selected";
-
-  // Auto-select the first model of the first configured endpoint so the main
-  // window has a usable default without a manual pick.
-  useEffect(() => {
-    if (label !== "No model selected") return;
-    const first = configured[0];
-    if (!first) return;
-    const models = catalog[first.id]?.models ?? [];
-    const model = models[0];
-    if (!model) return;
-    const id = modelSelectionKey(first.id, model.id);
-    void setDefaultModel(id);
-    setSelected(id);
-  }, [label, configured, catalog, setDefaultModel, setSelected]);
-
-  const pick = async (ep: CustomEndpoint, model: EndpointModel) => {
-    const id = modelSelectionKey(ep.id, model.id);
-    await setDefaultModel(id);
-    setSelected(id);
-    await pushRecentModel(id);
-  };
-
-  return (
-    <SettingsGroup title="Defaults">
-      <SettingRow
-        title="Chat model"
-        description="Model used for new chats. Switch per chat from the input bar."
-      >
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                disabled={configured.length === 0}
-                className="h-8 w-64 justify-between gap-2 px-2.5 text-[12px]"
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <ProviderIcon size={13} />
-                  <span className="truncate">{label}</span>
-                </span>
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  size={11}
-                  strokeWidth={2}
-                  className="opacity-70"
-                />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              side="bottom"
-              sideOffset={6}
-              collisionPadding={12}
-              className="min-w-70 p-1"
-            >
-              <div className="max-h-72 overflow-y-auto overscroll-contain pr-1">
-                {configured.map((ep) => {
-                  const models = catalog[ep.id]?.models ?? [];
-                  return (
-                    <div key={ep.id} className="px-1 pt-1.5 first:pt-1">
-                      <div className="mb-0.5 flex items-center gap-1.5 px-2 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
-                        <ProviderIcon size={11} />
-                        <span>{ep.name || ep.baseURL}</span>
-                      </div>
-                      {models.length === 0 ? (
-                        <p className="px-2 py-1 text-[10.5px] text-muted-foreground/70">
-                          No models found.
-                        </p>
-                      ) : (
-                        models.map((m) => (
-                          <DropdownMenuItem
-                            key={m.id}
-                            onSelect={() => void pick(ep, m)}
-                            className={cn(
-                              "flex items-start gap-2 text-[12px]",
-                              modelSelectionKey(ep.id, m.id) === defaultModel &&
-                                "bg-accent/50",
-                            )}
-                          >
-                            <span className="flex flex-1 flex-col">
-                              <span>{m.id}</span>
-                              {m.pricing ? (
-                                <span className="text-[10px] text-muted-foreground">
-                                  ${m.pricing.input}/M in · ${m.pricing.output}
-                                  /M out
-                                </span>
-                              ) : null}
-                            </span>
-                          </DropdownMenuItem>
-                        ))
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </DropdownMenuContent>
-          </DropdownMenu>
-      </SettingRow>
-    </SettingsGroup>
-  );
-}
-
-function AutocompleteBlock({ catalog }: { catalog: Catalog }) {
-  const enabled = usePreferencesStore((s) => s.autocompleteEnabled);
-  const trigger = usePreferencesStore((s) => s.autocompleteTrigger);
-  const endpointId = usePreferencesStore((s) => s.autocompleteEndpointId);
-  const modelId = usePreferencesStore((s) => s.autocompleteModelId);
-  const endpoints = usePreferencesStore((s) => s.customEndpoints);
-  const currentEp = endpoints.find((e) => e.id === endpointId);
-  const models =
-    currentEp && catalog[currentEp.id]
-      ? (catalog[currentEp.id].models ?? [])
-      : [];
-
-  const pickEndpoint = (id: string) => {
-    void setAutocompleteEndpointId(id);
-    void setAutocompleteModelId("");
-  };
-
-  const currentLabel = modelId || "No model selected";
-
-  return (
-    <SettingsGroup title="Autocomplete">
-        <SettingRow
-          title="Enabled"
-          description="Inline AI completions in the code editor."
-        >
-          <Switch
-            checked={enabled}
-            onCheckedChange={(v) => void setAutocompleteEnabled(v)}
+          <EmptyGroup
+            text="Connect OpenAI, Anthropic, OpenRouter or a local server like Ollama to chat with models."
+            actionLabel="Add provider"
+            onAction={openAddApi}
           />
-        </SettingRow>
-
-        <SettingRow title="Endpoint" description="Where completions are requested.">
-          <Select value={endpointId} onValueChange={pickEndpoint}>
-            <SelectTrigger className="h-8 w-64 text-[12px]">
-              <SelectValue placeholder="Select an endpoint" />
-            </SelectTrigger>
-            <SelectContent>
-              {endpoints.map((ep) => (
-                <SelectItem key={ep.id} value={ep.id}>
-                  {ep.name || ep.baseURL || "Endpoint"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingRow>
-
-        <SettingRow title="Model" description="Model used for completions.">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                disabled={!currentEp}
-                className="h-8 w-64 justify-between gap-2 px-2.5 text-[12px]"
-              >
-                <span className="flex items-center gap-2 truncate">
-                  <ProviderIcon size={12} />
-                  <span className="truncate">{currentLabel}</span>
-                </span>
-                <HugeiconsIcon
-                  icon={ArrowDown01Icon}
-                  size={11}
-                  strokeWidth={2}
-                  className="opacity-70"
-                />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              collisionPadding={12}
-              className="max-h-72 min-w-70 overflow-y-auto"
-            >
-              {models.length === 0 ? (
-                <p className="px-2 py-1.5 text-[10.5px] text-muted-foreground/70">
-                  No models found.
-                </p>
-              ) : (
-                models.map((m) => (
-                  <DropdownMenuItem
-                    key={m.id}
-                    onSelect={() => void setAutocompleteModelId(m.id)}
-                    className={cn(
-                      "text-[11.5px]",
-                      m.id === modelId && "bg-accent/50",
-                    )}
-                  >
-                    <span className="flex flex-col">
-                      <span>{m.id}</span>
-                      {m.pricing ? (
-                        <span className="text-[10px] text-muted-foreground">
-                          ${m.pricing.input}/M in · ${m.pricing.output}/M out
-                        </span>
-                      ) : null}
-                    </span>
-                  </DropdownMenuItem>
-                ))
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </SettingRow>
-
-        {enabled ? (
-          <SettingRow title="Trigger" description="When completions appear.">
-            <Select
-              value={trigger}
-              onValueChange={(v) =>
-                void setAutocompleteTrigger(v as AutocompleteTrigger)
+        ) : (
+          endpoints.map((ep) => (
+            <ApiProviderRow
+              key={ep.id}
+              endpoint={ep}
+              testing={!!loading[ep.id]}
+              status={endpointStatus({
+                baseURL: ep.baseURL,
+                hasKey: !!epKeys[ep.id],
+                loading: !!loading[ep.id],
+                entry: catalog[ep.id]
+                  ? {
+                      models: catalog[ep.id].models.length,
+                      error: catalog[ep.id].error,
+                    }
+                  : undefined,
+              })}
+              onEdit={() => setApiDialog({ mode: "edit", id: ep.id })}
+              onTest={() =>
+                void loadCatalog(ep, epKeys[ep.id] ?? null, true)
               }
-            >
-              <SelectTrigger className="h-8 w-64 text-[12px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="auto">Automatic (as you type)</SelectItem>
-                <SelectItem value="manual">Manual (shortcut)</SelectItem>
-              </SelectContent>
-            </Select>
-          </SettingRow>
-        ) : null}
-    </SettingsGroup>
-  );
-}
+              onRemove={() => setRemoval({ kind: "api", endpoint: ep })}
+            />
+          ))
+        )}
+      </SettingsGroup>
 
-function EndpointCard({
-  endpoint,
-  apiKey,
-  onUpdate,
-  onSaveKey,
-  onClearKey,
-  onRemove,
-}: {
-  endpoint: CustomEndpoint;
-  apiKey: string | null;
-  onUpdate: (patch: Partial<CustomEndpoint>) => Promise<void>;
-  onSaveKey: (v: string) => Promise<void>;
-  onClearKey: () => Promise<void>;
-  onRemove: () => void;
-}) {
-  const [expanded, setExpanded] = useState(!endpoint.baseURL.trim());
-  const [nameDraft, setNameDraft] = useState(endpoint.name);
-  const [urlDraft, setUrlDraft] = useState(endpoint.baseURL);
-  const [contextDraft, setContextDraft] = useState(
-    String(endpoint.contextLimit ?? ""),
-  );
-  const [keyDraft, setKeyDraft] = useState("");
-  const [testStatus, setTestStatus] = useState<
-    "idle" | "testing" | "ok" | "fail"
-  >("idle");
+      <SettingsGroup title="Coding agents (ACP)">
+        {agents.length === 0 ? (
+          <EmptyGroup
+            text="Run local agents like Claude Code, Codex, Gemini CLI or OpenCode over the Agent Client Protocol."
+            actionLabel="Add agent"
+            onAction={openAddAcp}
+          />
+        ) : (
+          agents.map((agent) => (
+            <AcpAgentRow
+              key={agent.id}
+              agent={agent}
+              onToggle={(enabled) =>
+                acpAgentsStore.getState().update(agent.id, { enabled })
+              }
+              onEdit={() => setAcpDialog({ mode: "edit", id: agent.id })}
+              onRemove={() => setRemoval({ kind: "acp", agent })}
+            />
+          ))
+        )}
+      </SettingsGroup>
 
-  useEffect(() => setNameDraft(endpoint.name), [endpoint.name]);
-  useEffect(() => setUrlDraft(endpoint.baseURL), [endpoint.baseURL]);
-  useEffect(
-    () => setContextDraft(String(endpoint.contextLimit ?? "")),
-    [endpoint.contextLimit],
-  );
+      {endpoints.length > 0 || agents.length > 0 ? <DefaultsGroup /> : null}
 
-  const configured = endpointConfigured(endpoint);
-
-  const test = async () => {
-    setTestStatus("testing");
-    try {
-      const status = await invoke<number>("lm_ping", { baseUrl: urlDraft });
-      setTestStatus(status > 0 ? "ok" : "fail");
-    } catch {
-      setTestStatus("fail");
-    }
-  };
-
-  return (
-    <div className="flex flex-col overflow-hidden rounded-lg border border-border/60 bg-card/40">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex items-center gap-2 px-4 py-2.5 text-left"
-      >
-        <HugeiconsIcon
-          icon={ChevronDown}
-          size={12}
-          strokeWidth={2}
-          className={cn(
-            "shrink-0 text-muted-foreground/60 transition-transform",
-            !expanded && "-rotate-90",
-          )}
+      {apiDialog && (apiDialog.mode === "add" || editingEndpoint) ? (
+        <ApiProviderDialog
+          key={editingEndpoint?.id ?? "new"}
+          endpoint={editingEndpoint}
+          apiKey={editingEndpoint ? (epKeys[editingEndpoint.id] ?? null) : null}
+          onSave={(v) => saveEndpoint(editingEndpoint?.id ?? null, v)}
+          onClose={() => setApiDialog(null)}
         />
-        <ProviderIcon size={15} />
-        <span className="truncate text-[13px] font-medium">
-          {endpoint.name || endpoint.baseURL || DEFAULT_COMPAT_ENDPOINT_NAME}
-        </span>
-        {configured ? (
-          <Badge
-            variant="outline"
-            className="ml-1 h-4 gap-1 border-border/60 bg-muted/40 px-1.5 text-[10px] font-normal text-muted-foreground"
-          >
-            <HugeiconsIcon
-              icon={CheckmarkCircle02Icon}
-              size={9}
-              strokeWidth={2}
-            />
-            Connected
-          </Badge>
-        ) : null}
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
+      ) : null}
+
+      {acpDialog && (acpDialog.mode === "add" || editingAgent) ? (
+        <AcpAgentDialog
+          key={editingAgent?.id ?? "new"}
+          agent={editingAgent}
+          onSave={(v) => {
+            const store = acpAgentsStore.getState();
+            if (editingAgent) store.update(editingAgent.id, v);
+            else store.add({ ...v, enabled: true });
           }}
-          title="Remove endpoint"
-          className="ml-auto size-7 text-muted-foreground hover:text-destructive"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
-        </Button>
-      </button>
+          onClose={() => setAcpDialog(null)}
+        />
+      ) : null}
 
-      {expanded && (
-        <div className="flex flex-col gap-3 border-t border-border/60 px-4 py-3">
-          <FieldRow label="Name">
-            <Input
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onBlur={() => {
-                const v = nameDraft.trim();
-                if (v !== endpoint.name) void onUpdate({ name: v });
-              }}
-              placeholder="OpenAI"
-              spellCheck={false}
-              className="h-8 flex-1 text-[11.5px]"
-            />
-          </FieldRow>
-
-          <FieldRow label="Base URL">
-            <div className="flex flex-1 gap-1.5">
-              <Input
-                value={urlDraft}
-                onChange={(e) => setUrlDraft(e.target.value)}
-                onBlur={() => {
-                  const v = urlDraft.trim();
-                  if (v !== endpoint.baseURL) void onUpdate({ baseURL: v });
-                }}
-                placeholder="https://api.openai.com/v1"
-                spellCheck={false}
-                className="h-8 flex-1 font-mono text-[11.5px]"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => void test()}
-                disabled={!urlDraft.trim()}
-                className="h-8 px-3 text-[11px]"
-              >
-                Test
-              </Button>
-            </div>
-          </FieldRow>
-
-          <FieldRow label="API key">
-            {apiKey ? (
-              <div className="flex flex-1 items-center gap-1.5">
-                <code className="flex-1 truncate rounded bg-muted/40 px-2 py-1 font-mono text-[11px] text-muted-foreground">
-                  {`${apiKey.slice(0, 4)}${"•".repeat(8)}${apiKey.slice(-4)}`}
-                </code>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  onClick={() => void onClearKey()}
-                  title="Remove key"
-                  className="size-7 text-muted-foreground hover:text-destructive"
-                >
-                  <HugeiconsIcon
-                    icon={Cancel01Icon}
-                    size={12}
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </div>
-            ) : (
-              <div className="flex flex-1 gap-1.5">
-                <Input
-                  type="password"
-                  value={keyDraft}
-                  onChange={(e) => setKeyDraft(e.target.value)}
-                  placeholder="Optional — leave empty for unauthenticated endpoints"
-                  spellCheck={false}
-                  className="h-8 flex-1 font-mono text-[11.5px]"
-                />
-                <Button
-                  size="sm"
-                  onClick={async () => {
-                    const v = keyDraft.trim();
-                    if (!v) return;
-                    await onSaveKey(v);
-                    setKeyDraft("");
-                  }}
-                  disabled={!keyDraft.trim()}
-                  className="h-8 px-3 text-[11px]"
-                >
-                  Save
-                </Button>
-              </div>
-            )}
-          </FieldRow>
-
-          <FieldRow label="Context">
-            <div className="flex flex-1 items-center gap-1.5">
-              <Input
-                value={contextDraft}
-                onChange={(e) => setContextDraft(e.target.value)}
-                onBlur={() => {
-                  const v = parseInt(contextDraft);
-                  if (Number.isFinite(v) && v >= 1000)
-                    void onUpdate({ contextLimit: v });
-                  else setContextDraft(String(endpoint.contextLimit ?? ""));
-                }}
-                placeholder="128000"
-                spellCheck={false}
-                className="h-8 w-28 font-mono text-[11.5px]"
-              />
-              <span className="text-[10.5px] text-muted-foreground">
-                tokens (fallback when models.dev has none)
-              </span>
-            </div>
-          </FieldRow>
-
-          <button
-            type="button"
-            onClick={() =>
-              void openUrl("https://platform.openai.com/docs/api-reference")
-            }
-            className="inline-flex w-fit items-center gap-0.5 text-[10.5px] text-muted-foreground transition-colors hover:text-foreground"
-          >
-            API reference
-            <HugeiconsIcon
-              icon={ArrowUpRight01Icon}
-              size={11}
-              strokeWidth={1.75}
-            />
-          </button>
-
-          <StatusLine status={testStatus} />
-        </div>
-      )}
+      {removal ? (
+        <ConfirmRemoveDialog
+          title={
+            removal.kind === "api"
+              ? `Remove ${endpointLabel(removal.endpoint)}?`
+              : `Remove ${removal.agent.name || removal.agent.command}?`
+          }
+          description={
+            removal.kind === "api"
+              ? "Its API key is deleted from your keychain. Chats already saved are kept."
+              : "The agent is removed from Terax. The program itself is not uninstalled."
+          }
+          onCancel={() => setRemoval(null)}
+          onConfirm={() => {
+            if (removal.kind === "api") void removeEndpoint(removal.endpoint.id);
+            else acpAgentsStore.getState().remove(removal.agent.id);
+            setRemoval(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
-
-function FieldRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-20 shrink-0 text-[12px] text-muted-foreground">
-        {label}
-      </span>
-      <div className="flex flex-1 items-center">{children}</div>
-    </div>
-  );
-}
-
-function StatusLine({
-  status,
-}: {
-  status: "idle" | "testing" | "ok" | "fail";
-}) {
-  if (status === "idle") return null;
-  if (status === "testing") {
-    return (
-      <span className="text-[10.5px] text-muted-foreground">Testing…</span>
-    );
-  }
-  if (status === "ok") {
-    return (
-      <span className="flex items-center gap-1 text-[10.5px] text-muted-foreground">
-        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={11} strokeWidth={2} />
-        Reachable — server responded.
-      </span>
-    );
-  }
-  return (
-    <span className="text-[10.5px] text-destructive/80">
-      Could not reach the server.
-    </span>
-  );
-}
-
-
