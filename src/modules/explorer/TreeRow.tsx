@@ -1,12 +1,16 @@
 import { cn } from "@/lib/utils";
 import { isPrimaryModifierPressed } from "@/lib/platform";
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowRight01Icon,
+  Folder01Icon,
+  FolderOpenIcon,
+} from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { memo } from "react";
 import { InlineInput } from "./InlineInput";
 import { explorerGitTextClass } from "./lib/gitStatusColor";
 import type { GitStatusCode } from "./lib/gitStatusUtils";
-import { FileIcon, FolderIcon } from "./FileIcon";
+import { FileIcon } from "./FileIcon";
 
 export type SelectModifiers = { shift: boolean; mod: boolean };
 
@@ -56,20 +60,21 @@ function EntryRowImpl(props: EntryRowProps) {
     gitignored = false,
   } = props;
 
-  const paddingLeft = 6 + depth * 12;
+  const paddingLeft = 8 + depth * 12;
 
   if (isRenaming) {
     return (
       <div
-        className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"
+        className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-[13px]"
         style={{ paddingLeft }}
       >
         <span className="size-3.5 shrink-0" />
         {isDir ? (
-          <FolderIcon
-            name={name}
-            expanded={isExpanded}
-            className="size-4 shrink-0"
+          <HugeiconsIcon
+            icon={isExpanded ? FolderOpenIcon : Folder01Icon}
+            size={15}
+            strokeWidth={1.75}
+            className="shrink-0 text-muted-foreground"
           />
         ) : (
           <FileIcon name={name} className="size-4 shrink-0" />
@@ -106,13 +111,13 @@ function EntryRowImpl(props: EntryRowProps) {
         !isDir && !multiSelectActive && actions.beginRename(path)
       }
       className={cn(
-        "group flex h-6 w-full min-w-0 cursor-pointer items-center gap-2 rounded-sm px-1.5 text-left text-[13px] transition-colors hover:bg-accent/70",
+        "group flex h-7 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pr-2 text-left text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
         isSelected
           ? "bg-accent text-foreground"
           : gitignored
-            ? "text-muted-foreground/70"
-            : "text-foreground/85",
-        isDropTarget && "bg-primary/10 ring-1 ring-inset ring-primary/60",
+            ? "text-muted-foreground/70 hover:bg-accent/60"
+            : "text-foreground/90 hover:bg-accent/60",
+        isDropTarget && "bg-accent ring-1 ring-inset ring-ring/60",
       )}
       style={{ paddingLeft }}
     >
@@ -121,16 +126,17 @@ function EntryRowImpl(props: EntryRowProps) {
           <HugeiconsIcon
             icon={ArrowRight01Icon}
             size={12}
-            strokeWidth={2.25}
+            strokeWidth={2}
             className={cn("transition-transform", isExpanded && "rotate-90")}
           />
         ) : null}
       </span>
       {isDir ? (
-        <FolderIcon
-          name={name}
-          expanded={isExpanded}
-          className="size-4 shrink-0"
+        <HugeiconsIcon
+          icon={isExpanded ? FolderOpenIcon : Folder01Icon}
+          size={15}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground"
         />
       ) : (
         <FileIcon name={name} className="size-4 shrink-0" />
@@ -167,12 +173,17 @@ export function PendingRow({
 }: PendingRowProps) {
   return (
     <div
-      className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"
-      style={{ paddingLeft: 6 + depth * 12 }}
+      className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-[13px]"
+      style={{ paddingLeft: 8 + depth * 12 }}
     >
       <span className="size-3.5 shrink-0" />
       {kind === "dir" ? (
-        <FolderIcon name="" className="size-4 shrink-0 opacity-70" />
+        <HugeiconsIcon
+          icon={Folder01Icon}
+          size={15}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground"
+        />
       ) : (
         <FileIcon name="untitled" className="size-4 shrink-0 opacity-70" />
       )}
@@ -198,10 +209,10 @@ export function StatusRow({
   return (
     <div
       className={cn(
-        "h-6 truncate px-2 text-[11px] leading-6",
+        "h-7 truncate pr-2 text-xs leading-7",
         tone === "error" ? "text-destructive" : "text-muted-foreground",
       )}
-      style={{ paddingLeft: 6 + depth * 12 + 18 }}
+      style={{ paddingLeft: 8 + depth * 12 + 18 }}
     >
       {message}
     </div>

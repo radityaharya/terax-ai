@@ -1,9 +1,10 @@
-import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
 import { unifiedMergeView } from "@codemirror/merge";
 import { EditorState, type Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import CodeMirror, { type ReactCodeMirrorRef } from "@uiw/react-codemirror";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -253,54 +254,61 @@ export function GitDiffPane({ source, chipLabel, active }: Props) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Badge
-            variant="outline"
-            className="text-[10px] uppercase tracking-wide"
-          >
+          <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/50 px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">
             {chipLabel ?? mode}
-          </Badge>
+          </span>
           {isBinary ? (
-            <Badge variant="secondary" className="text-[10px]">
-              Binary / patch fallback
-            </Badge>
+            <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground">
+              Binary
+            </span>
           ) : isTooLarge ? (
-            <Badge variant="secondary" className="text-[10px]">
-              Large file / patch view
-            </Badge>
+            <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground">
+              Patch view
+            </span>
           ) : null}
           <span
-            className="truncate font-mono text-[11px] text-muted-foreground"
+            className="truncate font-mono text-[12px] text-foreground"
             title={path}
           >
             {path}
           </span>
         </div>
-        <div className="flex shrink-0 items-center gap-3 text-[10.5px] tabular-nums text-muted-foreground">
-          <span className="truncate max-w-80 font-mono">{repoRoot}</span>
+        <div className="flex shrink-0 items-center gap-3 text-[12px] tabular-nums text-muted-foreground">
+          <span className="max-w-80 truncate font-mono text-[11px]">
+            {repoRoot}
+          </span>
           {useFallback ? (
-            <>
+            <span className="flex items-center gap-1.5 font-medium">
               <span className="text-emerald-600 dark:text-emerald-400">
                 +{stats.added}
               </span>
-              <span className="text-rose-600 dark:text-rose-400">
-                −{stats.removed}
-              </span>
-            </>
+              <span className="text-destructive">-{stats.removed}</span>
+            </span>
           ) : null}
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
         {state.kind === "loading" || state.kind === "idle" ? (
-          <div className="flex h-full items-center justify-center gap-2 text-[11px] text-muted-foreground">
-            <Spinner className="size-3" />
-            Loading diff…
+          <div className="flex h-full items-center justify-center gap-2 text-[12px] text-muted-foreground">
+            <Spinner className="size-3.5 text-muted-foreground" />
+            <span>Loading diff...</span>
           </div>
         ) : state.kind === "error" ? (
-          <div className="flex h-full items-center justify-center px-6 text-center text-[11.5px] text-destructive">
-            {state.message}
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-destructive">
+              <HugeiconsIcon icon={Alert02Icon} size={16} strokeWidth={1.75} />
+            </div>
+            <div className="space-y-1">
+              <p className="text-[14px] font-medium text-foreground">
+                Unable to load diff
+              </p>
+              <p className="max-w-md text-[12px] leading-relaxed text-muted-foreground">
+                {state.message}
+              </p>
+            </div>
           </div>
         ) : useFallback ? (
           <ScrollArea className="h-full">

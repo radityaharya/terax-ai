@@ -300,7 +300,7 @@ export function NewTabMenu({
                 aria-label="New tab"
                 title="New tab"
                 onClick={() => setMenuOpen((v) => !v)}
-                className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] text-muted-foreground ring-1 ring-inset ring-foreground/[0.04] transition-colors hover:bg-foreground/[0.12] hover:text-foreground"
+                className="ml-1 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
               >
                 <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={2} />
               </button>
@@ -308,7 +308,7 @@ export function NewTabMenu({
             <PopoverContent
               align="start"
               sideOffset={6}
-              className="w-[380px] gap-0 overflow-hidden rounded-2xl p-0"
+              className="w-[380px] gap-0 overflow-hidden rounded-lg border p-0"
             >
               <Command
                 shouldFilter={false}
@@ -320,8 +320,8 @@ export function NewTabMenu({
                   autoFocus
                   value={query}
                   onValueChange={setQuery}
-                  placeholder="New tab: search a profile, or type user@host"
-                  className="text-[12.5px]"
+                  placeholder="Open a terminal, host or user@host…"
+                  className="text-[13px]"
                 />
                 <CommandList className="max-h-[420px]">
                   {error ? (
@@ -384,7 +384,7 @@ export function NewTabMenu({
       <PopoverContent
         align="start"
         sideOffset={6}
-        className="w-[340px] gap-0 overflow-hidden rounded-2xl p-1.5"
+        className="w-[340px] gap-0 overflow-hidden rounded-lg border p-1.5"
       >
         <AgentLauncherPanel
           onBack={() => {
@@ -410,7 +410,7 @@ function ProfileItem({
     <CommandItem
       value={profile.id}
       onSelect={onSelect}
-      className="text-[12.5px]"
+      className="h-8 text-[13px]"
     >
       <HugeiconsIcon
         icon={Icon}
@@ -422,7 +422,7 @@ function ProfileItem({
           the target rides on the right instead. */}
       <span className="min-w-0 flex-1 truncate">{profile.title}</span>
       {profile.detail ? (
-        <CommandShortcut className="max-w-[45%] truncate font-mono text-[10.5px] tracking-normal">
+        <CommandShortcut className="max-w-[45%] truncate text-[11px] tracking-normal">
           {profile.detail}
         </CommandShortcut>
       ) : null}

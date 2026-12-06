@@ -1,4 +1,3 @@
-import { Badge } from "@/components/ui/badge";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -142,20 +141,19 @@ function BreadcrumbSegment({
     <>
       <BreadcrumbItem>
         <BreadcrumbLink asChild>
-          <button type="button" onClick={onClick} className="cursor-pointer">
-            <Badge
-              variant="outline"
-              className="gap-1 text-muted-foreground hover:text-foreground"
-            >
-              {isHome ? (
-                <HugeiconsIcon
-                  icon={Home03Icon}
-                  className="size-3"
-                  strokeWidth={1.75}
-                />
-              ) : null}
-              {isHome ? "Home" : label}
-            </Badge>
+          <button
+            type="button"
+            onClick={onClick}
+            className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+          >
+            {isHome ? (
+              <HugeiconsIcon
+                icon={Home03Icon}
+                className="size-3"
+                strokeWidth={1.75}
+              />
+            ) : null}
+            {isHome ? "Home" : label}
           </button>
         </BreadcrumbLink>
       </BreadcrumbItem>
@@ -210,7 +208,7 @@ function CurrentSegmentDropdown({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
-        <BreadcrumbPage className="flex cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-foreground hover:bg-accent">
+        <BreadcrumbPage className="flex cursor-pointer items-center gap-1 h-6 rounded-md px-1.5 text-foreground hover:bg-accent">
           {label === "~" ? (
             <>
               <HugeiconsIcon
@@ -276,7 +274,7 @@ function CollapsedSegments({
             <button
               type="button"
               title="Show hidden folders"
-              className="flex items-center rounded-sm px-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex h-6 items-center rounded-md px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <HugeiconsIcon
                 icon={MoreHorizontalIcon}

@@ -64,7 +64,7 @@ export function SwarmSecretsPanel({ hostId }: Props) {
       : (swarm?.configs ?? []).map((c) => ({ id: String(c.ID ?? c.Name ?? "?"), name: String(c.Name ?? "?") }));
 
   return (
-    <div className="rounded-md border border-border/40 px-2 py-1.5">
+    <div className="rounded-lg border border-border p-2.5">
       <div className="flex items-center gap-1">
         {(["secrets", "configs"] as const).map((t) => (
           <button
@@ -74,8 +74,8 @@ export function SwarmSecretsPanel({ hostId }: Props) {
             aria-pressed={tab === t}
             className={
               tab === t
-                ? "rounded-md bg-accent px-2 py-0.5 text-[11px] font-medium text-foreground"
-                : "rounded-md px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                ? "h-7 cursor-pointer rounded-md bg-accent px-2 text-xs font-medium text-foreground"
+                : "h-7 cursor-pointer rounded-md px-2 text-xs text-muted-foreground hover:bg-accent/60 hover:text-foreground"
             }
           >
             {t === "secrets" ? "Secrets" : "Configs"}
@@ -85,38 +85,43 @@ export function SwarmSecretsPanel({ hostId }: Props) {
           type="button"
           onClick={() => void refreshSwarmSecrets(hostId)}
           title="Refresh secrets and configs"
-          className="ml-auto flex size-5 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground"
+          className="ml-auto flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
         >
-          <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={1.75} />
+          <HugeiconsIcon icon={Refresh01Icon} size={13} strokeWidth={1.75} />
         </button>
       </div>
       {items.length === 0 ? (
-        <div className="py-2 text-center text-[11px] text-muted-foreground/70">
+        <div className="py-2 text-center text-xs text-muted-foreground">
           No {tab} on this swarm.
         </div>
       ) : (
-        <div className="mt-1 flex flex-col gap-0.5">
+        <div className="mt-1.5 flex flex-col gap-0.5">
           {items.map((item) => (
-            <div key={item.id} className="group flex items-center gap-1.5 rounded px-1 py-0.5 hover:bg-accent/50">
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{item.name}</span>
+            <div
+              key={item.id}
+              className="group flex h-7 items-center gap-1.5 rounded-md px-2 hover:bg-accent/60"
+            >
+              <span className="min-w-0 flex-1 truncate font-mono text-xs">
+                {item.name}
+              </span>
               <button
                 type="button"
                 aria-label={`Remove ${tab === "secrets" ? "secret" : "config"} ${item.name}`}
                 onClick={() => void handleRemove(item)}
-                className="hidden size-5 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground group-hover:flex"
+                className="hidden size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-destructive group-hover:flex"
               >
-                <HugeiconsIcon icon={Delete02Icon} size={12} strokeWidth={1.75} />
+                <HugeiconsIcon icon={Delete02Icon} size={13} strokeWidth={1.75} />
               </button>
             </div>
           ))}
         </div>
       )}
-      <div className="mt-1.5 flex flex-col gap-1 border-t border-border/40 pt-1.5">
+      <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2">
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={tab === "secrets" ? "Secret name" : "Config name"}
-          className="h-6 rounded border border-border/60 bg-background px-1.5 font-mono text-[11px] outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
+          className="h-7 rounded-md border border-border bg-background px-2 font-mono text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
         />
         {tab === "secrets" ? (
           <input
@@ -128,7 +133,7 @@ export function SwarmSecretsPanel({ hostId }: Props) {
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();
             }}
-            className="h-6 rounded border border-border/60 bg-background px-1.5 font-mono text-[11px] outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
+            className="h-7 rounded-md border border-border bg-background px-2 font-mono text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
           />
         ) : (
           <input
@@ -138,20 +143,22 @@ export function SwarmSecretsPanel({ hostId }: Props) {
             onKeyDown={(e) => {
               if (e.key === "Enter") submit();
             }}
-            className="h-6 rounded border border-border/60 bg-background px-1.5 font-mono text-[11px] outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
+            className="h-7 rounded-md border border-border bg-background px-2 font-mono text-xs outline-none placeholder:text-muted-foreground focus:border-ring"
           />
         )}
         <button
           type="button"
           onClick={submit}
-          disabled={tab === "secrets" ? !name.trim() || !value : !name.trim() || !file.trim()}
-          className="rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          disabled={
+            tab === "secrets" ? !name.trim() || !value : !name.trim() || !file.trim()
+          }
+          className="h-8 cursor-pointer rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
         >
           Create {tab === "secrets" ? "secret" : "config"}
         </button>
-        <div className="text-[10px] text-muted-foreground/70">
+        <div className="text-[11px] text-muted-foreground">
           {tab === "secrets"
-            ? "Values pipe straight into `docker secret create` — never stored, never logged."
+            ? "Values pipe straight into `docker secret create` and are never stored or logged."
             : "The file must live under the agent's authorized root on the host."}
         </div>
       </div>

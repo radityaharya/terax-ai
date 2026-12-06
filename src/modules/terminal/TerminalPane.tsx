@@ -14,7 +14,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import {
+  Alert02Icon,
+  IncognitoIcon,
+  ServerStack03Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type { TerminalBackendKind } from "./backend/contracts";
 import { resolvedTerminalBackend } from "./backend/selection";
 import {
@@ -47,6 +54,8 @@ export type TerminalPaneProps = {
   zellijAttach?: ZellijAttachTarget;
   /** Enable command-block decorations (OSC 133) for this terminal. */
   blocks?: boolean;
+  /** Terminal is in Privacy mode (hidden from AI tools). */
+  isPrivate?: boolean;
   onSearchReady?: (leafId: number, addon: TerminalSearchController) => void;
   onExit?: (leafId: number, code: number) => void;
   onCwd?: (leafId: number, cwd: string) => void;
@@ -73,6 +82,7 @@ const GhosttyTerminalPane = memo(
       dockerExec,
       zellijAttach,
       blocks = false,
+      isPrivate = false,
       onSearchReady,
       onExit,
       onCwd,
@@ -190,7 +200,7 @@ const GhosttyTerminalPane = memo(
             <GhosttyBlockOverlay leafId={leafId} />
           </Suspense>
         )}
-        <AgentBridgeBadge leafId={leafId} />
+        <TerminalStatusBadges leafId={leafId} isPrivate={isPrivate} />
         {!session.error && session.connecting && (
           <ConnectingOverlay env={env} onRetry={session.retry} />
         )}
@@ -208,29 +218,40 @@ const GhosttyTerminalPane = memo(
         {session.error && (
           <div
             role="alert"
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center text-sm"
+            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background p-6 text-center"
           >
-            <strong>
-              {session.error.kind === "renderer"
-                ? "Unable to display terminal"
-                : "Unable to start terminal"}
-            </strong>
-            <p className="max-w-md break-words text-muted-foreground">
-              {session.error.message}
-            </p>
-            {session.error.kind === "renderer" && (
-              <p className="text-muted-foreground">
-                Your terminal session is preserved. Retry to restore its
-                display.
+            <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-destructive">
+              <HugeiconsIcon
+                icon={Alert02Icon}
+                size={16}
+                strokeWidth={1.75}
+              />
+            </div>
+            <div className="space-y-1">
+              <p className="text-[14px] font-medium text-foreground">
+                {session.error.kind === "renderer"
+                  ? "Unable to display terminal"
+                  : "Unable to start terminal"}
               </p>
-            )}
-            <button
+              <p className="max-w-md break-words text-[12px] leading-relaxed text-muted-foreground">
+                {session.error.message}
+              </p>
+              {session.error.kind === "renderer" && (
+                <p className="text-[12px] text-muted-foreground">
+                  Your terminal session is preserved. Retry to restore its
+                  display.
+                </p>
+              )}
+            </div>
+            <Button
               type="button"
-              className="rounded-md border px-3 py-1.5 hover:bg-accent focus-visible:outline-2"
+              variant="outline"
+              size="sm"
+              className="h-8 rounded-md border-border px-3 text-[12px]"
               onClick={session.retry}
             >
               {session.error.kind === "renderer" ? "Retry display" : "Retry"}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -238,19 +259,46 @@ const GhosttyTerminalPane = memo(
   }),
 );
 
-function AgentBridgeBadge({ leafId }: { leafId: number }) {
+function TerminalStatusBadges({
+  leafId,
+  isPrivate,
+}: {
+  leafId: number;
+  isPrivate: boolean;
+}) {
   const label = useAgentActivityStore(
     (state) => state.bridgeActivity[leafId] ?? null,
   );
-  if (!label) return null;
+  if (!label && !isPrivate) return null;
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="pointer-events-none absolute top-2 right-3 z-20 flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm"
-    >
-      <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-      <span>{label}</span>
+    <div className="pointer-events-none absolute top-2 right-3 z-20 flex items-center gap-1.5">
+      {isPrivate && (
+        <div
+          role="status"
+          className="flex items-center gap-1 rounded-md border border-border bg-popover/95 px-2 py-0.5 text-[11px] font-medium text-muted-foreground shadow-sm"
+        >
+          <HugeiconsIcon
+            icon={IncognitoIcon}
+            size={12}
+            strokeWidth={1.75}
+            className="shrink-0"
+          />
+          <span>Private</span>
+        </div>
+      )}
+      {label && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-1.5 rounded-md border border-border bg-popover/95 px-2 py-0.5 text-[11px] font-medium text-muted-foreground shadow-sm"
+        >
+          <span
+            className="size-1.5 rounded-full bg-foreground/75"
+            aria-hidden="true"
+          />
+          <span>{label}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -305,26 +353,30 @@ function ConnectingOverlay({
     <div
       role="status"
       aria-live="polite"
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/95 p-6 text-center text-sm"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 bg-background/95 p-6 text-center"
     >
-      <Spinner className="text-muted-foreground" />
-      <p className="text-foreground">
-        {hostAlias ? `Connecting to ${hostAlias}…` : "Starting terminal…"}
-      </p>
+      <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <Spinner className="size-3.5 text-muted-foreground" />
+        <span>
+          {hostAlias ? `Connecting to ${hostAlias}...` : "Starting terminal..."}
+        </span>
+      </div>
       {stalled && (
         <>
-          <p className="max-w-sm text-muted-foreground">
+          <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
             {hostAlias
-              ? `This is taking longer than expected. The host may be unreachable, or waiting on authentication.`
+              ? "This is taking longer than expected. The host may be unreachable or waiting on authentication."
               : "This is taking longer than expected."}
           </p>
-          <button
+          <Button
             type="button"
-            className="rounded-md border px-3 py-1.5 hover:bg-accent focus-visible:outline-2"
+            variant="outline"
+            size="sm"
+            className="mt-1 h-8 rounded-md border-border px-3 text-[12px]"
             onClick={onRetry}
           >
             Retry
-          </button>
+          </Button>
         </>
       )}
     </div>
@@ -360,22 +412,36 @@ function DisconnectedOverlay({
   return (
     <div
       role="alert"
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/95 p-6 text-center text-sm"
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/95 p-6 text-center"
     >
-      <strong>Connection lost</strong>
-      <p className="max-w-md break-words text-muted-foreground">
-        {target
-          ? `The session on ${target} ended.`
-          : "The remote session ended."}{" "}
-        Your tab is still here — reconnect to {zellijAttach ? "reattach" : "start a new session"}.
-      </p>
-      <button
+      <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+        <HugeiconsIcon
+          icon={ServerStack03Icon}
+          size={16}
+          strokeWidth={1.75}
+        />
+      </div>
+      <div className="space-y-1">
+        <p className="text-[14px] font-medium text-foreground">
+          Connection lost
+        </p>
+        <p className="max-w-md break-words text-[12px] leading-relaxed text-muted-foreground">
+          {target
+            ? `The session on ${target} ended.`
+            : "The remote session ended."}{" "}
+          Your tab is still open. Reconnect to{" "}
+          {zellijAttach ? "reattach" : "start a new session"}.
+        </p>
+      </div>
+      <Button
         type="button"
-        className="rounded-md border px-3 py-1.5 hover:bg-accent focus-visible:outline-2"
+        variant="outline"
+        size="sm"
+        className="h-8 rounded-md border-border px-3 text-[12px]"
         onClick={onReconnect}
       >
         Reconnect
-      </button>
+      </Button>
     </div>
   );
 }

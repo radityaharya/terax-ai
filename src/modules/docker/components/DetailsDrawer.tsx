@@ -1,3 +1,4 @@
+import { PanelLoading, PanelNotice } from "@/components/panel";
 import { cn } from "@/lib/utils";
 import { Cancel01Icon, CopyIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -63,17 +64,13 @@ export function DetailsDrawer({ hostId, target, onClose, bare }: Props) {
 
   if (bare) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col px-2.5 py-2">
+      <div className="flex min-h-0 flex-1 flex-col px-3 py-2.5">
         {state.status === "ready" ? (
           <InspectBody data={state.data} />
         ) : state.status === "loading" || state.status === "idle" ? (
-          <div className="py-6 text-center text-[11px] text-muted-foreground/70">
-            Loading inspect…
-          </div>
+          <PanelLoading label="Loading inspect..." />
         ) : (
-          <div className="break-words py-6 text-center text-[11px] text-destructive">
-            {state.message}
-          </div>
+          <PanelNotice tone="error" message={state.message} />
         )}
       </div>
     );
@@ -331,12 +328,12 @@ function KV({
   if (!value) return null;
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground/60">
+      <span className="text-[11px] font-medium text-muted-foreground">
         {label}
       </span>
       <span
         className={cn(
-          "text-[11px] text-foreground/90",
+          "text-xs text-foreground/90",
           mono && "font-mono",
           wrap ? "whitespace-pre-wrap break-all" : "truncate",
         )}

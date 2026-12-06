@@ -1,4 +1,11 @@
 import {
+  PanelEmpty,
+  PanelHeader,
+  PanelIconButton,
+  PanelLoading,
+  PanelNotice,
+} from "@/components/panel";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -9,7 +16,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -27,7 +33,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Spinner } from "@/components/ui/spinner";
-import { toast } from "sonner";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Tooltip,
@@ -38,11 +43,11 @@ import {
 import { IS_MAC } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { type GitBranchEntry, native } from "@/modules/ai/lib/native";
+import { FileIcon } from "@/modules/explorer/FileIcon";
 import {
   copyToClipboard,
   revealInFinder,
 } from "@/modules/explorer/lib/contextActions";
-import { FileIcon } from "@/modules/explorer/FileIcon";
 import {
   COMPACT_CONTENT,
   COMPACT_ITEM,
@@ -53,15 +58,20 @@ import {
   Alert02Icon,
   ArrowDown01Icon,
   ArrowRight01Icon,
+  ArrowTurnBackwardIcon,
   ArrowUp01Icon,
   CheckmarkCircle01Icon,
+  CloudUploadIcon,
   Download01Icon,
   Folder01Icon,
   FolderCloudIcon,
   FolderGitTwoIcon,
   GitBranchIcon,
+  GitCommitIcon,
+  MinusSignIcon,
+  MoreHorizontalIcon,
+  PlusSignIcon,
   Refresh01Icon,
-  RemoveSquareIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -74,8 +84,8 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type ReactNode,
 } from "react";
+import { toast } from "sonner";
 import {
   repositoryTargetIsPending,
   type SourceControlRepositoryTarget,
@@ -83,8 +93,7 @@ import {
 import type { SourceControlSummary } from "./useSourceControl";
 import {
   useSourceControlPanel,
-  type CheckState,
-  type SourceControlFileEntry,
+  type SourceControlEntry,
 } from "./useSourceControlPanel";
 
 type Props = {
@@ -104,19 +113,25 @@ type Props = {
   onFollowRepositoryContext: () => void;
 };
 
-const SOURCE_CONTROL_TOOLTIP_CLASS =
-  "border border-border/70 bg-zinc-950 text-zinc-100 shadow-lg shadow-black/30 dark:border-border/60 dark:bg-zinc-950 dark:text-zinc-100";
-
 const ROW_HEIGHTS = {
-  banner: 32,
-  header: 30,
+  section: 28,
   entry: 30,
 } as const;
 
 type RowDescriptor =
-  | { kind: "banner-diverged"; key: string }
-  | { kind: "list-header"; key: string; count: number }
-  | { kind: "entry"; key: string; entry: SourceControlFileEntry };
+  | {
+      kind: "section";
+      key: string;
+      section: "staged" | "unstaged";
+      label: string;
+      count: number;
+      collapsed: boolean;
+    }
+  | {
+      kind: "entry";
+      key: string;
+      entry: SourceControlEntry;
+    };
 
 function basename(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
@@ -130,43 +145,40 @@ function dirname(path: string): string {
   return normalized.slice(0, index);
 }
 
-function entryPathLabel(entry: SourceControlFileEntry): string {
-  if (entry.originalPath) return `${entry.originalPath} → ${entry.path}`;
+function entryPathLabel(entry: SourceControlEntry): string {
+  if (entry.originalPath) return `${entry.originalPath} -> ${entry.path}`;
   return dirname(entry.path);
 }
 
-function upstreamBadgeLabel(upstream: string | null | undefined): string {
+function upstreamLabel(upstream: string | null | undefined): string {
   if (!upstream) return "No upstream";
   return upstream;
 }
 
-function statusAccent(code: string): string {
-  switch (code) {
-    case "A":
-      return "bg-emerald-500/85";
-    case "U":
-      return "bg-teal-500/85";
+function statusLetterClass(code: string): string {
+  switch (code.toUpperCase()) {
     case "M":
-      return "bg-amber-500/85";
+      return "text-amber-600 dark:text-amber-400";
+    case "A":
+      return "text-emerald-600 dark:text-emerald-400";
     case "D":
-      return "bg-rose-500/85";
+      return "text-rose-600 dark:text-rose-400";
     case "R":
-      return "bg-sky-500/85";
+      return "text-sky-600 dark:text-sky-400";
+    case "U":
+      return "text-muted-foreground";
     default:
-      return "bg-muted-foreground/40";
+      return "text-muted-foreground";
   }
-}
-
-function checkboxValue(state: CheckState): boolean | "indeterminate" {
-  if (state === "checked") return true;
-  if (state === "indeterminate") return "indeterminate";
-  return false;
 }
 
 function BranchDropdown({
   repoRoot,
   repoLabel,
   displayRepoRoot,
+  ahead,
+  behind,
+  isDetached,
   repositoryTarget,
   onFollowRepositoryContext,
   onNavigateToPath,
@@ -175,6 +187,9 @@ function BranchDropdown({
   repoRoot: string | null;
   repoLabel: string;
   displayRepoRoot: string | null;
+  ahead: number;
+  behind: number;
+  isDetached: boolean;
   repositoryTarget: SourceControlRepositoryTarget;
   onFollowRepositoryContext: () => void;
   onNavigateToPath?: (path: string) => void;
@@ -254,30 +269,43 @@ function BranchDropdown({
         <button
           type="button"
           disabled={checkingOut}
-          title={displayRepoRoot ?? repoLabel}
-          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md bg-foreground/5 px-2 py-1 text-[11.5px] font-medium leading-none text-foreground transition-colors hover:bg-foreground/10 disabled:cursor-default disabled:opacity-70"
+          title={displayRepoRoot ? `${displayRepoRoot} (${repoLabel})` : repoLabel}
+          className="-ml-1.5 inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-[13px] font-semibold text-foreground outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default disabled:opacity-60"
         >
           <HugeiconsIcon
-            icon={FolderGitTwoIcon}
-            size={12}
-            strokeWidth={1.9}
+            icon={GitBranchIcon}
+            size={14}
+            strokeWidth={1.85}
             className="shrink-0 text-muted-foreground"
           />
-          {displayRepoRoot ? (
-            <>
-              <span className="max-w-22 truncate">
-                {basename(displayRepoRoot)}
-              </span>
-              <span className="text-muted-foreground/60">/</span>
-            </>
+          <span className="min-w-0 truncate">{repoLabel}</span>
+          {ahead > 0 ? (
+            <span className="inline-flex shrink-0 items-center text-[11px] font-normal text-muted-foreground tabular-nums">
+              <HugeiconsIcon icon={ArrowUp01Icon} size={10} strokeWidth={2.2} />
+              {ahead}
+            </span>
           ) : null}
-          <span className="max-w-24 truncate">{repoLabel}</span>
+          {behind > 0 ? (
+            <span className="inline-flex shrink-0 items-center text-[11px] font-normal text-muted-foreground tabular-nums">
+              <HugeiconsIcon
+                icon={ArrowDown01Icon}
+                size={10}
+                strokeWidth={2.2}
+              />
+              {behind}
+            </span>
+          ) : null}
+          {isDetached ? (
+            <span className="shrink-0 text-[11px] text-muted-foreground/80">
+              (detached)
+            </span>
+          ) : null}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
+      <DropdownMenuContent align="start" className="w-60 rounded-lg p-1">
         {displayRepoRoot ? (
           <>
-            <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
+            <DropdownMenuLabel className="px-2 py-1 text-xs font-medium text-muted-foreground">
               Repository
             </DropdownMenuLabel>
             <div
@@ -292,42 +320,42 @@ function BranchDropdown({
                   onFollowRepositoryContext();
                   setOpen(false);
                 }}
-                className="cursor-pointer text-[12px]"
+                className={COMPACT_ITEM}
               >
-                Follow Active Context
+                Follow active context
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
           </>
         ) : null}
         {loading ? (
-          <div className="flex items-center gap-2 px-3 py-3 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-2 px-2.5 py-3 text-xs text-muted-foreground">
             <Spinner className="size-3" />
-            Loading branches…
+            Loading branches...
           </div>
         ) : error ? (
-          <div className="px-3 py-3 text-[11px] leading-snug text-destructive">
+          <div className="px-2.5 py-2 text-xs leading-snug text-destructive">
             {error}
           </div>
         ) : (
           <>
             {localBranches.length > 0 && (
               <>
-                <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
-                  Local Branches
+                <DropdownMenuLabel className="px-2 py-1 text-xs font-medium text-muted-foreground">
+                  Local branches
                 </DropdownMenuLabel>
                 <DropdownMenuGroup>
                   {localBranches.map((b) => (
                     <DropdownMenuItem
                       key={b.name}
                       onSelect={() => void handleCheckout(b.name)}
-                      className="flex cursor-pointer items-center gap-2 text-[12px]"
+                      className={cn(COMPACT_ITEM, "flex cursor-pointer items-center")}
                     >
                       {b.isHead ? (
                         <HugeiconsIcon
                           icon={Tick02Icon}
                           size={14}
-                          strokeWidth={1.8}
+                          strokeWidth={1.9}
                           className="shrink-0"
                         />
                       ) : (
@@ -342,7 +370,7 @@ function BranchDropdown({
             {worktrees.length > 0 && (
               <>
                 {localBranches.length > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuLabel className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/85">
+                <DropdownMenuLabel className="px-2 py-1 text-xs font-medium text-muted-foreground">
                   Worktrees
                 </DropdownMenuLabel>
                 <DropdownMenuGroup>
@@ -354,18 +382,18 @@ function BranchDropdown({
                           onNavigateToPath(b.worktreePath);
                         }
                       }}
-                      className="flex cursor-pointer items-center gap-2 text-[12px]"
+                      className={cn(COMPACT_ITEM, "flex cursor-pointer items-center")}
                     >
                       <HugeiconsIcon
                         icon={Folder01Icon}
                         size={14}
-                        strokeWidth={1.5}
+                        strokeWidth={1.75}
                         className="shrink-0 text-muted-foreground"
                       />
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate">{b.name}</span>
                         {b.worktreePath && (
-                          <span className="truncate text-[10px] text-muted-foreground">
+                          <span className="truncate text-[11px] text-muted-foreground">
                             {b.worktreePath}
                           </span>
                         )}
@@ -376,7 +404,7 @@ function BranchDropdown({
               </>
             )}
             {branches.length === 0 && (
-              <div className="px-3 py-3 text-[11px] text-muted-foreground">
+              <div className="px-2.5 py-2 text-xs text-muted-foreground">
                 No branches found.
               </div>
             )}
@@ -403,6 +431,8 @@ export const SourceControlPanel = memo(function SourceControlPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [focusedRowKey, setFocusedRowKey] = useState<string | null>(null);
+  const [stagedCollapsed, setStagedCollapsed] = useState(false);
+  const [unstagedCollapsed, setUnstagedCollapsed] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -421,8 +451,8 @@ export const SourceControlPanel = memo(function SourceControlPanel({
   const panelState = fixedTargetPending ? "loading" : scm.panelState;
   const isRefreshing = panelState === "loading";
   const repoLabel = useMemo(() => {
-    if (fixedTargetPending) return "Loading";
-    if (!scm.status) return "Source Control";
+    if (fixedTargetPending) return "Loading...";
+    if (!scm.status) return "";
     return scm.status.isDetached ? "detached" : scm.status.branch;
   }, [fixedTargetPending, scm.status]);
 
@@ -443,15 +473,8 @@ export const SourceControlPanel = memo(function SourceControlPanel({
   const commitHint = canCommit
     ? `Commit with ${commitShortcut}.`
     : (commitDisabledReason ?? `Commit with ${commitShortcut}.`);
-  const pushHint = scm.pushHint ?? "Push is unavailable right now.";
-  const pushDisabledReason = fixedTargetPending
-    ? "Wait for the selected repository to finish loading."
-    : scm.actionBusy
-      ? "Wait for the current Git action to finish."
-      : pushHint;
   const stagedCount = scm.stagedEntries.length;
-  const changedCount = scm.fileEntries.length;
-  const pushStatusLabel = upstreamBadgeLabel(scm.status?.upstream);
+  const pushStatusLabel = upstreamLabel(scm.status?.upstream);
   const hasUpstream = !!scm.status?.upstream;
   const isDiverged =
     !!scm.status && scm.status.ahead > 0 && scm.status.behind > 0;
@@ -469,8 +492,9 @@ export const SourceControlPanel = memo(function SourceControlPanel({
     !fixedTargetPending &&
     !scm.actionBusy &&
     !sourceControl.busyAction;
+  const canPush = scm.canPush && !fixedTargetPending && !scm.actionBusy;
 
-  const footerFeedback = useMemo(() => {
+  const feedback = useMemo(() => {
     if (scm.actionError)
       return { tone: "error", message: scm.actionError } as const;
     if (scm.remoteError)
@@ -479,6 +503,16 @@ export const SourceControlPanel = memo(function SourceControlPanel({
       return { tone: "success", message: scm.actionMessage } as const;
     return null;
   }, [scm.actionError, scm.actionMessage, scm.remoteError]);
+
+  const [visibleFeedback, setVisibleFeedback] = useState(feedback);
+  useEffect(() => {
+    setVisibleFeedback(feedback);
+    if (!feedback || feedback.tone === "error") return;
+    const timer = window.setTimeout(() => {
+      setVisibleFeedback((curr) => (curr === feedback ? null : curr));
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
 
   const handleCommitShortcut = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (
@@ -523,21 +557,38 @@ export const SourceControlPanel = memo(function SourceControlPanel({
 
   const rows = useMemo<RowDescriptor[]>(() => {
     const result: RowDescriptor[] = [];
-    if (isDiverged) {
-      result.push({ kind: "banner-diverged", key: "banner-diverged" });
-    }
-    if (changedCount > 0) {
+    if (scm.stagedEntries.length > 0) {
       result.push({
-        kind: "list-header",
-        key: "list-header",
-        count: changedCount,
+        kind: "section",
+        key: "section-staged",
+        section: "staged",
+        label: "Staged changes",
+        count: scm.stagedEntries.length,
+        collapsed: stagedCollapsed,
       });
-      for (const entry of scm.fileEntries) {
-        result.push({ kind: "entry", key: entry.key, entry });
+      if (!stagedCollapsed) {
+        for (const entry of scm.stagedEntries) {
+          result.push({ kind: "entry", key: entry.key, entry });
+        }
+      }
+    }
+    if (scm.unstagedEntries.length > 0) {
+      result.push({
+        kind: "section",
+        key: "section-unstaged",
+        section: "unstaged",
+        label: "Changes",
+        count: scm.unstagedEntries.length,
+        collapsed: unstagedCollapsed,
+      });
+      if (!unstagedCollapsed) {
+        for (const entry of scm.unstagedEntries) {
+          result.push({ kind: "entry", key: entry.key, entry });
+        }
       }
     }
     return result;
-  }, [changedCount, isDiverged, scm.fileEntries]);
+  }, [scm.stagedEntries, scm.unstagedEntries, stagedCollapsed, unstagedCollapsed]);
 
   const rowKeyToIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -564,14 +615,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
     (index: number) => {
       const row = rows[index];
       if (!row) return ROW_HEIGHTS.entry;
-      switch (row.kind) {
-        case "banner-diverged":
-          return ROW_HEIGHTS.banner;
-        case "list-header":
-          return ROW_HEIGHTS.header;
-        case "entry":
-          return ROW_HEIGHTS.entry;
-      }
+      return row.kind === "section" ? ROW_HEIGHTS.section : ROW_HEIGHTS.entry;
     },
     [rows],
   );
@@ -604,7 +648,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
     [focusableIndices, focusedRowKey, rowKeyToIndex, rows, virtualizer],
   );
 
-  const focusedEntry = useCallback((): SourceControlFileEntry | null => {
+  const focusedEntry = useCallback((): SourceControlEntry | null => {
     if (!focusedRowKey) return null;
     const index = rowKeyToIndex.get(focusedRowKey);
     if (index === undefined) return null;
@@ -642,7 +686,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
           const entry = focusedEntry();
           if (entry) {
             event.preventDefault();
-            void scm.selectFile(entry);
+            void scm.selectEntry(entry);
           }
           break;
         }
@@ -653,7 +697,8 @@ export const SourceControlPanel = memo(function SourceControlPanel({
           const entry = focusedEntry();
           if (entry) {
             event.preventDefault();
-            void scm.toggleStageFile(entry);
+            if (entry.mode === "+") void scm.unstageEntry(entry);
+            else void scm.stageEntry(entry);
           }
           break;
         }
@@ -661,9 +706,9 @@ export const SourceControlPanel = memo(function SourceControlPanel({
         case "D": {
           if (meta) break;
           const entry = focusedEntry();
-          if (entry && entry.unstaged) {
+          if (entry && entry.mode === "-") {
             event.preventDefault();
-            scm.requestDiscardFile(entry);
+            scm.requestDiscardEntry(entry);
           }
           break;
         }
@@ -676,159 +721,215 @@ export const SourceControlPanel = memo(function SourceControlPanel({
 
   const fetchBusy = sourceControl.busyAction === "fetch";
   const pullBusy = sourceControl.busyAction === "pull";
+  const displayRepoRoot =
+    repositoryTarget.mode === "fixed"
+      ? repositoryTarget.repoRoot
+      : (scm.repo?.repoRoot ?? null);
 
   return (
-    <TooltipProvider delayDuration={800} skipDelayDuration={300}>
-      <aside className="flex h-full min-w-0 flex-col [contain:layout_style]">
-        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 px-3 pb-2.5 pt-3">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <BranchDropdown
-              repoRoot={
-                fixedTargetPending ? null : (scm.repo?.repoRoot ?? null)
-              }
-              repoLabel={repoLabel}
-              displayRepoRoot={
-                repositoryTarget.mode === "fixed"
-                  ? repositoryTarget.repoRoot
-                  : (scm.repo?.repoRoot ?? null)
-              }
-              repositoryTarget={repositoryTarget}
-              onFollowRepositoryContext={onFollowRepositoryContext}
-              onNavigateToPath={onNavigateToPath}
-              onRefresh={handleRefresh}
-            />
-            {scm.status && (scm.status.ahead > 0 || scm.status.behind > 0) ? (
-              <div className="flex shrink-0 items-center gap-0.5 text-[10px] font-semibold tabular-nums leading-none text-muted-foreground">
-                {scm.status.ahead > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1 py-0.5">
-                    <HugeiconsIcon
-                      icon={ArrowUp01Icon}
-                      size={9}
-                      strokeWidth={2.2}
-                    />
-                    {scm.status.ahead}
-                  </span>
-                ) : null}
-                {scm.status.behind > 0 ? (
-                  <span className="inline-flex items-center gap-0.5 rounded-md border border-border/60 px-1 py-0.5">
-                    <HugeiconsIcon
-                      icon={ArrowDown01Icon}
-                      size={9}
-                      strokeWidth={2.2}
-                    />
-                    {scm.status.behind}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {scm.status?.isDetached ? (
-              <span className="rounded bg-muted/55 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-                detached
-              </span>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <IconActionButton
-              label={fetchBusy ? "Fetching…" : "Fetch from remote"}
-              disabled={!canFetch}
-              onClick={handleFetch}
-              side="bottom"
-            >
-              {fetchBusy ? (
-                <Spinner className="size-3" />
-              ) : (
-                <HugeiconsIcon
-                  icon={FolderCloudIcon}
-                  size={14}
-                  strokeWidth={1.85}
-                />
-              )}
-            </IconActionButton>
-            <IconActionButton
-              label={
-                pullBusy
-                  ? "Pulling…"
-                  : isDiverged
-                    ? "Branch diverged — resolve in terminal"
-                    : !hasUpstream
-                      ? "No upstream configured"
-                      : (scm.status?.behind ?? 0) === 0
-                        ? "Already up to date"
-                        : `Pull ${scm.status?.behind ?? 0} commits (fast-forward)`
-              }
-              disabled={!canPull}
-              onClick={handlePull}
-              side="bottom"
-            >
-              {pullBusy ? (
-                <Spinner className="size-3" />
-              ) : (
-                <HugeiconsIcon
-                  icon={Download01Icon}
-                  size={14}
-                  strokeWidth={1.9}
-                />
-              )}
-            </IconActionButton>
-            <IconActionButton
-              label="Refresh source control"
-              disabled={isRefreshing || !!scm.actionBusy}
-              onClick={handleRefresh}
-              side="bottom"
-            >
-              {isRefreshing ? (
-                <Spinner className="size-3.5" />
-              ) : (
-                <HugeiconsIcon
-                  icon={Refresh01Icon}
-                  size={14}
-                  strokeWidth={1.9}
-                  className={cn(refreshAnimating && "animate-spin")}
-                />
-              )}
-            </IconActionButton>
-          </div>
-        </header>
-
-        {onOpenGitGraph ? (
-          <button
-            type="button"
-            onClick={() => onOpenGitGraph()}
-            className="group flex shrink-0 cursor-pointer items-center gap-2 border-b border-border/40 px-3 py-2 text-left text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
-          >
-            <HugeiconsIcon
-              icon={GitBranchIcon}
-              size={13}
-              strokeWidth={1.85}
-              className="shrink-0"
-            />
-            <span className="flex-1 text-[12px] font-medium">Commit Graph</span>
-            <HugeiconsIcon
-              icon={ArrowRight01Icon}
-              size={12}
-              strokeWidth={2}
-              className="shrink-0 opacity-50 transition-transform group-hover:translate-x-0.5"
-            />
-          </button>
-        ) : null}
+    <TooltipProvider delayDuration={600} skipDelayDuration={250}>
+      <aside className="flex h-full min-h-0 min-w-0 flex-col [contain:layout_style]">
+        <PanelHeader
+          title={
+            panelState === "ready" && scm.status ? (
+              <BranchDropdown
+                repoRoot={fixedTargetPending ? null : (scm.repo?.repoRoot ?? null)}
+                repoLabel={repoLabel}
+                displayRepoRoot={displayRepoRoot}
+                ahead={scm.status.ahead}
+                behind={scm.status.behind}
+                isDetached={scm.status.isDetached}
+                repositoryTarget={repositoryTarget}
+                onFollowRepositoryContext={onFollowRepositoryContext}
+                onNavigateToPath={onNavigateToPath}
+                onRefresh={handleRefresh}
+              />
+            ) : (
+              "Source control"
+            )
+          }
+          actions={
+            <>
+              <PanelIconButton
+                label="Refresh source control"
+                disabled={isRefreshing || !!scm.actionBusy}
+                onClick={handleRefresh}
+              >
+                {isRefreshing ? (
+                  <Spinner className="size-3.5" />
+                ) : (
+                  <HugeiconsIcon
+                    icon={Refresh01Icon}
+                    size={15}
+                    strokeWidth={1.75}
+                    className={cn(refreshAnimating && "animate-spin")}
+                  />
+                )}
+              </PanelIconButton>
+              {panelState === "ready" ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <PanelIconButton label="More source control actions">
+                      <HugeiconsIcon
+                        icon={MoreHorizontalIcon}
+                        size={15}
+                        strokeWidth={1.75}
+                      />
+                    </PanelIconButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="min-w-48 rounded-lg p-1"
+                  >
+                    {onOpenGitGraph ? (
+                      <DropdownMenuItem
+                        className={COMPACT_ITEM}
+                        onSelect={() => onOpenGitGraph()}
+                      >
+                        <HugeiconsIcon
+                          icon={GitCommitIcon}
+                          size={14}
+                          strokeWidth={1.75}
+                          className="text-muted-foreground"
+                        />
+                        Commit graph
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canFetch}
+                      onSelect={handleFetch}
+                    >
+                      <HugeiconsIcon
+                        icon={FolderCloudIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      {fetchBusy ? "Fetching..." : "Fetch"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canPull}
+                      onSelect={handlePull}
+                    >
+                      <HugeiconsIcon
+                        icon={Download01Icon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      {pullBusy
+                        ? "Pulling..."
+                        : (scm.status?.behind ?? 0) > 0
+                          ? `Pull (${scm.status?.behind})`
+                          : "Pull"}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canPush}
+                      onSelect={() => void scm.push()}
+                    >
+                      <HugeiconsIcon
+                        icon={CloudUploadIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      {scm.actionBusy === "push"
+                        ? "Pushing..."
+                        : (scm.status?.ahead ?? 0) > 0
+                          ? `Push (${scm.status?.ahead})`
+                          : "Push"}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={
+                        scm.unstagedEntries.length === 0 || !!scm.actionBusy
+                      }
+                      onSelect={() => void scm.stageAllEntries()}
+                    >
+                      <HugeiconsIcon
+                        icon={PlusSignIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      Stage all changes
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={
+                        scm.stagedEntries.length === 0 || !!scm.actionBusy
+                      }
+                      onSelect={() => void scm.unstageAllEntries()}
+                    >
+                      <HugeiconsIcon
+                        icon={MinusSignIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      Unstage all changes
+                    </DropdownMenuItem>
+                    {scm.unstagedEntries.length > 0 ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className={COMPACT_ITEM}
+                          variant="destructive"
+                          disabled={!!scm.actionBusy}
+                          onSelect={() => scm.requestDiscardAll()}
+                        >
+                          <HugeiconsIcon
+                            icon={ArrowTurnBackwardIcon}
+                            size={14}
+                            strokeWidth={1.75}
+                          />
+                          Discard all unstaged
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+            </>
+          }
+        />
 
         {panelState === "loading" ? (
-          <PanelCenter title="Loading repository" />
+          <PanelLoading label="Loading repository..." />
         ) : null}
 
         {panelState === "no-repo" ? (
-          <PanelCenter
+          <PanelEmpty
+            icon={
+              <HugeiconsIcon
+                icon={FolderGitTwoIcon}
+                size={16}
+                strokeWidth={1.75}
+              />
+            }
             title="No repository"
-            body="The active workspace is not inside a Git repository."
+            description="The active workspace is not inside a Git repository."
           />
         ) : null}
 
         {panelState === "error" ? (
-          <PanelCenter
+          <PanelEmpty
+            icon={
+              <HugeiconsIcon icon={Alert02Icon} size={16} strokeWidth={1.75} />
+            }
             title="Source control error"
-            body={scm.statusError ?? "Unknown source control error"}
+            description={scm.statusError ?? "Unknown source control error"}
             action={
-              <Button size="sm" onClick={() => void scm.refresh()}>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="h-8 rounded-md text-xs"
+                onClick={() => void scm.refresh()}
+              >
                 Retry
               </Button>
             }
@@ -837,48 +938,31 @@ export const SourceControlPanel = memo(function SourceControlPanel({
 
         {panelState === "ready" && scm.status ? (
           <>
-            <div className="relative shrink-0 space-y-2 border-b border-border/40 bg-gradient-to-b from-card/65 to-card/30 px-2.5 pb-2.5 pt-2.5">
-              <div
-                className={cn(
-                  "relative rounded-lg border bg-background/95 shadow-sm transition-colors",
-                  scm.commitMessage.length > 0
-                    ? "border-border/70"
-                    : "border-border/45",
-                  "focus-within:border-primary/45 focus-within:shadow-md focus-within:shadow-primary/5",
-                )}
-              >
+            <div className="shrink-0 space-y-2 border-b border-border px-3 py-2.5">
+              <div className="relative rounded-md border border-border bg-background transition-colors focus-within:border-ring/60">
                 <Textarea
                   value={scm.commitMessage}
                   onChange={(event) => scm.setCommitMessage(event.target.value)}
                   onKeyDown={handleCommitShortcut}
                   placeholder="Commit message"
                   rows={3}
-                  className={cn(
-                    "min-h-[72px] border-border resize-none rounded-lg bg-transparent px-3 pb-7 pt-2.5 text-[12.5px] leading-snug shadow-none placeholder:text-muted-foreground/65 focus-visible:ring-0 focus:border-0",
-                  )}
+                  className="min-h-[68px] resize-none rounded-md border-0 bg-transparent px-2.5 pb-6 pt-2 text-[13px] leading-snug shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
                 />
-                <div className="pointer-events-none absolute inset-x-3 bottom-1.5 flex items-center justify-between p-1 gap-2 text-[10px] tabular-nums text-muted-foreground/55">
+                <div className="pointer-events-none absolute inset-x-2.5 bottom-1.5 flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
                   {scm.commitMessage.length > 0 ? (
-                    <span>Ch: {scm.commitMessage.length}</span>
+                    <span>{scm.commitMessage.length} chars</span>
                   ) : (
-                    <span className="flex gap-2 items-center">
-                      {commitShortcut} <p>to commit</p>
-                    </span>
+                    <span>{commitShortcut} to commit</span>
                   )}
                 </div>
                 <div className="absolute right-1 top-1">
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <button
-                        type="button"
-                        aria-label={`${scm.generateCommitMessageHint} (${generateShortcut})`}
+                      <PanelIconButton
+                        size="row"
+                        label={`${scm.generateCommitMessageHint} (${generateShortcut})`}
                         disabled={!scm.canGenerateCommitMessage}
                         onClick={() => void scm.generateCommitMessage()}
-                        className={cn(
-                          "inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground/65 transition-colors",
-                          "hover:bg-foreground/[0.06] hover:text-foreground",
-                          "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-muted-foreground/65",
-                        )}
                       >
                         {scm.actionBusy === "generate-message" ? (
                           <Spinner className="size-3" />
@@ -889,95 +973,174 @@ export const SourceControlPanel = memo(function SourceControlPanel({
                             strokeWidth={1.75}
                           />
                         )}
-                      </button>
+                      </PanelIconButton>
                     </TooltipTrigger>
-                    <TooltipContent
-                      side="left"
-                      className={cn(
-                        SOURCE_CONTROL_TOOLTIP_CLASS,
-                        "text-[10.5px]",
-                      )}
-                    >
+                    <TooltipContent side="left" className="text-[11px]">
                       {`${scm.generateCommitMessageHint} (${generateShortcut})`}
                     </TooltipContent>
                   </Tooltip>
                 </div>
               </div>
 
-              <div className="flex min-w-0 items-center gap-1.5 text-[10.5px] text-muted-foreground">
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full transition-colors",
-                    canCommit
-                      ? "bg-foreground/80"
-                      : stagedCount > 0
-                        ? "bg-muted-foreground/60"
-                        : "bg-muted-foreground/30",
-                  )}
-                />
+              <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] text-muted-foreground">
                 <span className="truncate font-medium text-foreground/85">
                   {stagedCount === 0
                     ? "Nothing staged"
                     : `${stagedCount} ${stagedCount === 1 ? "file" : "files"} staged`}
                 </span>
-                <span className="ml-auto shrink-0 truncate text-muted-foreground/65">
-                  {pushStatusLabel}
-                </span>
+                <span className="shrink-0 truncate">{pushStatusLabel}</span>
               </div>
 
-              <div className="grid w-full grid-cols-2 gap-1.5">
+              <div className="flex items-center gap-1.5">
                 <Tooltip>
                   <TooltipTrigger asChild>
-                    <Button
-                      size="xs"
-                      className="h-7 cursor-pointer text-[11.5px] font-semibold tracking-tight shadow-sm disabled:cursor-not-allowed disabled:shadow-none"
-                      disabled={!canCommit}
-                      onClick={() => void scm.commit()}
-                    >
-                      {scm.actionBusy === "commit" ? "Committing…" : "Commit"}
-                    </Button>
+                    <span className="flex flex-1">
+                      <Button
+                        size="sm"
+                        className="h-8 flex-1 cursor-pointer rounded-md text-[13px] font-medium disabled:cursor-not-allowed"
+                        disabled={!canCommit}
+                        onClick={() => void scm.commit()}
+                      >
+                        {scm.actionBusy === "commit" ? "Committing..." : "Commit"}
+                      </Button>
+                    </span>
                   </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className={cn(
-                      SOURCE_CONTROL_TOOLTIP_CLASS,
-                      "text-[10.5px]",
-                    )}
-                  >
+                  <TooltipContent side="bottom" className="text-[11px]">
                     {commitHint}
                   </TooltipContent>
                 </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
+
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
                     <Button
-                      size="xs"
+                      size="icon-sm"
                       variant="secondary"
-                      className="h-7 cursor-pointer text-[11.5px] font-medium disabled:cursor-not-allowed"
-                      disabled={
-                        !scm.canPush || fixedTargetPending || !!scm.actionBusy
-                      }
-                      onClick={() => void scm.push()}
+                      aria-label="Sync and remote actions"
+                      title="Push, pull, and fetch"
+                      disabled={fixedTargetPending || !!scm.actionBusy}
+                      className="size-8 shrink-0 cursor-pointer rounded-md border border-border"
                     >
-                      {scm.actionBusy === "push" ? "Pushing…" : "Push"}
+                      <HugeiconsIcon
+                        icon={ArrowDown01Icon}
+                        size={14}
+                        strokeWidth={1.9}
+                      />
                     </Button>
-                  </TooltipTrigger>
-                  <TooltipContent
-                    side="bottom"
-                    className={cn(
-                      SOURCE_CONTROL_TOOLTIP_CLASS,
-                      "max-w-64 text-[10.5px]",
-                    )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="min-w-48 rounded-lg p-1"
                   >
-                    {pushDisabledReason}
-                  </TooltipContent>
-                </Tooltip>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canPush}
+                      onSelect={() => void scm.push()}
+                    >
+                      <HugeiconsIcon
+                        icon={CloudUploadIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      <span className="flex-1">
+                        {scm.actionBusy === "push" ? "Pushing..." : "Push"}
+                      </span>
+                      {scm.status.ahead > 0 ? (
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {scm.status.ahead}
+                        </span>
+                      ) : null}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canPull}
+                      onSelect={handlePull}
+                    >
+                      <HugeiconsIcon
+                        icon={Download01Icon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      <span className="flex-1">
+                        {pullBusy ? "Pulling..." : "Pull"}
+                      </span>
+                      {scm.status.behind > 0 ? (
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {scm.status.behind}
+                        </span>
+                      ) : null}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      disabled={!canFetch}
+                      onSelect={handleFetch}
+                    >
+                      <HugeiconsIcon
+                        icon={FolderCloudIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      {fetchBusy ? "Fetching..." : "Fetch"}
+                    </DropdownMenuItem>
+                    {onOpenGitGraph ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          className={COMPACT_ITEM}
+                          onSelect={() => onOpenGitGraph()}
+                        >
+                          <HugeiconsIcon
+                            icon={GitCommitIcon}
+                            size={14}
+                            strokeWidth={1.75}
+                            className="text-muted-foreground"
+                          />
+                          Commit graph
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
 
-              <CommitFeedback feedback={footerFeedback} />
+              {isDiverged ? (
+                <PanelNotice
+                  tone="warning"
+                  message="Diverged from upstream. Resolve in terminal."
+                />
+              ) : null}
+
+              {visibleFeedback ? (
+                <PanelNotice
+                  tone={visibleFeedback.tone}
+                  message={visibleFeedback.message}
+                  onDismiss={() => setVisibleFeedback(null)}
+                />
+              ) : null}
             </div>
 
             {scm.allClean ? (
-              <CleanTreeHint repoLabel={repoLabel} />
+              <PanelEmpty
+                icon={
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle01Icon}
+                    size={16}
+                    strokeWidth={1.75}
+                  />
+                }
+                title="Working tree clean"
+                description={
+                  <>
+                    No changes on{" "}
+                    <span className="font-mono text-foreground/85">
+                      {repoLabel}
+                    </span>
+                    .
+                  </>
+                }
+              />
             ) : (
               <div
                 ref={containerRef}
@@ -988,11 +1151,11 @@ export const SourceControlPanel = memo(function SourceControlPanel({
                   focusedRowKey ? `scm-row-${focusedRowKey}` : undefined
                 }
                 onKeyDown={handlePanelKeyDown}
-                className="relative min-h-0 flex-1 outline-none focus-visible:ring-1 focus-visible:ring-primary/30"
+                className="relative min-h-0 flex-1 outline-none focus-visible:ring-1 focus-visible:ring-ring/30"
               >
                 <div
                   ref={scrollRef}
-                  className="h-full overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+                  className="h-full overflow-y-auto overflow-x-hidden px-2 py-1.5 [scrollbar-gutter:stable]"
                 >
                   <div
                     style={{
@@ -1019,15 +1182,22 @@ export const SourceControlPanel = memo(function SourceControlPanel({
                           <RowRenderer
                             row={row}
                             focused={focusedRowKey === row.key}
-                            selectedPath={scm.selected?.path ?? null}
+                            selected={scm.selected}
                             actionBusy={scm.actionBusy}
-                            headerCheckState={scm.headerCheckState}
                             repoRoot={scm.repo?.repoRoot ?? null}
                             onFocusRow={setFocusedRowKey}
-                            onToggleAll={scm.toggleAll}
-                            onSelectFile={scm.selectFile}
-                            onToggleStageFile={scm.toggleStageFile}
-                            onDiscardFile={scm.requestDiscardFile}
+                            onToggleSection={(section) => {
+                              if (section === "staged")
+                                setStagedCollapsed((v) => !v);
+                              else setUnstagedCollapsed((v) => !v);
+                            }}
+                            onStageAll={scm.stageAllEntries}
+                            onUnstageAll={scm.unstageAllEntries}
+                            onDiscardAll={scm.requestDiscardAll}
+                            onSelectEntry={scm.selectEntry}
+                            onStageEntry={scm.stageEntry}
+                            onUnstageEntry={scm.unstageEntry}
+                            onDiscardEntry={scm.requestDiscardEntry}
                             onOpenFile={onOpenFile}
                           />
                         </div>
@@ -1047,7 +1217,7 @@ export const SourceControlPanel = memo(function SourceControlPanel({
           if (!o) scm.cancelPendingDiscard();
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Discard changes?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -1059,10 +1229,16 @@ export const SourceControlPanel = memo(function SourceControlPanel({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => scm.cancelPendingDiscard()}>
+            <AlertDialogCancel
+              className="h-8 rounded-md text-xs"
+              onClick={() => scm.cancelPendingDiscard()}
+            >
               Cancel
             </AlertDialogCancel>
-            <AlertDialogAction onClick={() => void scm.confirmPendingDiscard()}>
+            <AlertDialogAction
+              className="h-8 rounded-md text-xs"
+              onClick={() => void scm.confirmPendingDiscard()}
+            >
               Discard
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -1072,120 +1248,103 @@ export const SourceControlPanel = memo(function SourceControlPanel({
   );
 });
 
-function PanelCenter({
-  title,
-  body,
-  action,
-}: {
-  title: string;
-  body?: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-      <div className="text-sm font-medium">{title}</div>
-      {body ? (
-        <div className="max-w-64 text-[11px] leading-relaxed text-muted-foreground">
-          {body}
-        </div>
-      ) : null}
-      {action}
-    </div>
-  );
-}
-
-function CleanTreeHint({ repoLabel }: { repoLabel: string }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-4 text-center">
-      <div className="flex size-8 items-center justify-center rounded-full border border-border/55 text-muted-foreground">
-        <HugeiconsIcon
-          icon={CheckmarkCircle01Icon}
-          size={16}
-          strokeWidth={1.6}
-        />
-      </div>
-      <div className="text-[12px] font-medium text-foreground">
-        Working tree clean
-      </div>
-      <div className="text-[10.5px] leading-snug text-muted-foreground">
-        on <span className="font-mono text-foreground/80">{repoLabel}</span>
-      </div>
-    </div>
-  );
-}
-
 type RowRendererProps = {
   row: RowDescriptor;
   focused: boolean;
-  selectedPath: string | null;
+  selected: { path: string; mode: "+" | "-" } | null;
   actionBusy: string | null;
-  headerCheckState: CheckState;
   repoRoot: string | null;
   onFocusRow: (key: string | null) => void;
-  onToggleAll: () => Promise<void> | void;
-  onSelectFile: (entry: SourceControlFileEntry) => Promise<void>;
-  onToggleStageFile: (entry: SourceControlFileEntry) => Promise<void>;
-  onDiscardFile: (entry: SourceControlFileEntry) => void;
+  onToggleSection: (section: "staged" | "unstaged") => void;
+  onStageAll: () => Promise<void>;
+  onUnstageAll: () => Promise<void>;
+  onDiscardAll: () => void;
+  onSelectEntry: (entry: SourceControlEntry) => Promise<void>;
+  onStageEntry: (entry: SourceControlEntry) => Promise<void>;
+  onUnstageEntry: (entry: SourceControlEntry) => Promise<void>;
+  onDiscardEntry: (entry: SourceControlEntry) => void;
   onOpenFile?: (absolutePath: string) => void;
 };
 
 const RowRenderer = memo(function RowRenderer(props: RowRendererProps) {
   const { row } = props;
-  switch (row.kind) {
-    case "banner-diverged":
-      return <DivergedBanner />;
-    case "list-header":
-      return <ListHeader {...props} row={row} />;
-    case "entry":
-      return <EntryRow {...props} row={row} />;
+  if (row.kind === "section") {
+    return <SectionHeaderRow {...props} row={row} />;
   }
+  return <EntryRow {...props} row={row} />;
 });
 
-function DivergedBanner() {
-  return (
-    <div className="mx-2 mt-1 flex h-7 items-center gap-1.5 rounded-md border border-border/60 bg-foreground/[0.04] px-2 text-[10.5px] leading-none text-muted-foreground">
-      <HugeiconsIcon
-        icon={Alert02Icon}
-        size={11}
-        strokeWidth={1.9}
-        className="shrink-0"
-      />
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium text-foreground/85">
-          Diverged from upstream
-        </span>
-        <span className="ml-1 opacity-75">— resolve in terminal</span>
-      </span>
-    </div>
-  );
-}
-
-function ListHeader({
+function SectionHeaderRow({
   row,
   actionBusy,
-  headerCheckState,
-  onToggleAll,
+  onToggleSection,
+  onStageAll,
+  onUnstageAll,
+  onDiscardAll,
 }: RowRendererProps & {
-  row: Extract<RowDescriptor, { kind: "list-header" }>;
+  row: Extract<RowDescriptor, { kind: "section" }>;
 }) {
+  const open = !row.collapsed;
+  const disabled = actionBusy !== null;
+
   return (
-    <div className="flex h-7 items-center gap-2 px-3">
-      <span className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-muted-foreground/85">
-        Changes
+    <div className="group/section flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground">
+      <button
+        type="button"
+        onClick={() => onToggleSection(row.section)}
+        aria-expanded={open}
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+      >
+        <span className="truncate">{row.label}</span>
+        <HugeiconsIcon
+          icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+          size={12}
+          strokeWidth={2}
+          className={cn(
+            "shrink-0 transition-opacity group-hover/section:opacity-100 group-focus-within/section:opacity-100",
+            open ? "opacity-0" : "opacity-100",
+          )}
+        />
+      </button>
+      <span className="hidden shrink-0 items-center gap-0.5 group-hover/section:flex group-focus-within/section:flex">
+        {row.section === "staged" ? (
+          <PanelIconButton
+            size="row"
+            label="Unstage all changes"
+            disabled={disabled}
+            onClick={() => void onUnstageAll()}
+          >
+            <HugeiconsIcon icon={MinusSignIcon} size={13} strokeWidth={2} />
+          </PanelIconButton>
+        ) : (
+          <>
+            <PanelIconButton
+              size="row"
+              label="Discard all unstaged changes"
+              disabled={disabled}
+              danger
+              onClick={onDiscardAll}
+            >
+              <HugeiconsIcon
+                icon={ArrowTurnBackwardIcon}
+                size={13}
+                strokeWidth={1.85}
+              />
+            </PanelIconButton>
+            <PanelIconButton
+              size="row"
+              label="Stage all changes"
+              disabled={disabled}
+              onClick={() => void onStageAll()}
+            >
+              <HugeiconsIcon icon={PlusSignIcon} size={13} strokeWidth={2} />
+            </PanelIconButton>
+          </>
+        )}
       </span>
-      <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-border/60 px-1 text-[9.5px] font-semibold tabular-nums text-muted-foreground">
+      <span className="shrink-0 pl-1 font-normal tabular-nums text-muted-foreground/80">
         {row.count}
       </span>
-      <label className="ml-auto flex shrink-0 cursor-pointer select-none items-center gap-1.5 text-[10.5px] font-medium text-muted-foreground hover:text-foreground">
-        <span>All</span>
-        <Checkbox
-          aria-label="Stage all changes"
-          checked={checkboxValue(headerCheckState)}
-          disabled={actionBusy !== null}
-          onCheckedChange={() => void onToggleAll()}
-          className="size-3.5"
-        />
-      </label>
     </div>
   );
 }
@@ -1193,22 +1352,24 @@ function ListHeader({
 const EntryRow = memo(function EntryRow({
   row,
   focused,
-  selectedPath,
+  selected,
   actionBusy,
   repoRoot,
   onFocusRow,
-  onSelectFile,
-  onToggleStageFile,
-  onDiscardFile,
+  onSelectEntry,
+  onStageEntry,
+  onUnstageEntry,
+  onDiscardEntry,
   onOpenFile,
 }: RowRendererProps & {
   row: Extract<RowDescriptor, { kind: "entry" }>;
 }) {
   const entry = row.entry;
-  const isSelected = selectedPath === entry.path;
+  const isStaged = entry.mode === "+";
+  const isSelected =
+    selected?.path === entry.path && selected?.mode === entry.mode;
   const fileName = basename(entry.path);
   const pathLabel = entryPathLabel(entry);
-  const showDiscard = entry.unstaged;
   const isStageBusy =
     actionBusy === `stage:${entry.path}` ||
     actionBusy === `unstage:${entry.path}`;
@@ -1232,150 +1393,155 @@ const EntryRow = memo(function EntryRow({
           aria-selected={isSelected}
           onMouseDown={() => onFocusRow(row.key)}
           className={cn(
-            "group relative flex h-[30px] items-center gap-2 rounded-md pl-2 pr-2 transition-all duration-100",
-            focused
-              ? "bg-accent/60"
-              : isSelected
-                ? "bg-accent/55 text-foreground"
-                : "hover:bg-accent/30",
+            "group flex h-[30px] items-center gap-1.5 rounded-md px-2 transition-colors",
+            isSelected || focused
+              ? "bg-accent text-foreground"
+              : "hover:bg-accent/60",
           )}
         >
-          <span
-            className={cn(
-              "pointer-events-none absolute inset-y-1 left-0 w-[2px] rounded-full transition-opacity",
-              statusAccent(entry.statusCode),
-              isSelected || focused
-                ? "opacity-100"
-                : "opacity-55 group-hover:opacity-95",
-            )}
-            aria-hidden
-          />
           <button
             type="button"
             onClick={() => {
               onFocusRow(row.key);
-              void onSelectFile(entry);
+              void onSelectEntry(entry);
             }}
-            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left"
+            className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left outline-none"
           >
             <FileIcon name={fileName} className="size-4 shrink-0" />
             <div className="flex min-w-0 flex-1 items-baseline gap-1.5 leading-none">
               <span
                 className={cn(
-                  "truncate text-[12px] leading-tight",
+                  "truncate text-[13px] leading-tight",
                   isSelected || focused
-                    ? "font-semibold text-foreground"
-                    : "font-medium text-foreground/95",
-                  pathLabel ? "max-w-[58%] shrink-0" : "min-w-0 flex-1",
+                    ? "font-medium text-foreground"
+                    : "text-foreground/90",
+                  pathLabel ? "max-w-[60%] shrink-0" : "min-w-0 flex-1",
                 )}
               >
                 {fileName}
               </span>
               {pathLabel ? (
-                <span className="min-w-0 flex-1 truncate text-[10.5px] leading-tight text-muted-foreground/75">
+                <span className="min-w-0 flex-1 truncate text-xs leading-tight text-muted-foreground">
                   {pathLabel}
                 </span>
               ) : null}
             </div>
           </button>
 
-          {showDiscard ? (
-            <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 data-[focused=true]:opacity-100 data-[selected=true]:opacity-100">
-              <IconActionButton
+          <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+            {!isStaged ? (
+              <PanelIconButton
+                size="row"
                 label={`Discard ${entry.path}`}
                 disabled={disabled}
-                side="top"
-                onClick={() => onDiscardFile(entry)}
+                danger
+                stopPropagation
+                onClick={() => onDiscardEntry(entry)}
               >
                 {isDiscardBusy ? (
                   <Spinner className="size-3" />
                 ) : (
                   <HugeiconsIcon
-                    icon={RemoveSquareIcon}
-                    size={11}
-                    strokeWidth={1.9}
+                    icon={ArrowTurnBackwardIcon}
+                    size={13}
+                    strokeWidth={1.85}
                   />
                 )}
-              </IconActionButton>
-            </div>
-          ) : null}
+              </PanelIconButton>
+            ) : null}
+            <PanelIconButton
+              size="row"
+              label={
+                isStaged ? `Unstage ${entry.path}` : `Stage ${entry.path}`
+              }
+              disabled={disabled}
+              stopPropagation
+              onClick={() =>
+                void (isStaged ? onUnstageEntry(entry) : onStageEntry(entry))
+              }
+            >
+              {isStageBusy ? (
+                <Spinner className="size-3" />
+              ) : (
+                <HugeiconsIcon
+                  icon={isStaged ? MinusSignIcon : PlusSignIcon}
+                  size={13}
+                  strokeWidth={2}
+                />
+              )}
+            </PanelIconButton>
+          </span>
 
-          <span className="flex size-5 shrink-0 items-center justify-center">
-            {isStageBusy ? (
-              <Spinner className="size-3" />
-            ) : (
-              <Checkbox
-                aria-label={`Stage ${entry.path}`}
-                checked={checkboxValue(entry.checkState)}
-                disabled={disabled}
-                onCheckedChange={() => void onToggleStageFile(entry)}
-                className="size-3.5"
-              />
+          <span
+            title={entry.statusLabel}
+            className={cn(
+              "inline-flex w-4 shrink-0 justify-center text-[11px] font-semibold tabular-nums",
+              statusLetterClass(entry.statusCode),
             )}
+          >
+            {entry.statusCode}
           </span>
         </div>
       </ContextMenuTrigger>
 
       <ContextMenuContent className={COMPACT_CONTENT}>
-        {/* Open actions */}
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() => {
             onFocusRow(row.key);
-            void onSelectFile(entry);
+            void onSelectEntry(entry);
           }}
         >
-          Open Diff
+          Open diff
         </ContextMenuItem>
         {!isDeleted && onOpenFile && absolutePath ? (
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => onOpenFile(absolutePath)}
           >
-            Open File
+            Open file
           </ContextMenuItem>
         ) : null}
 
         <ContextMenuSeparator />
 
-        {/* Stage / Unstage */}
         <ContextMenuItem
           className={COMPACT_ITEM}
           disabled={disabled}
-          onSelect={() => void onToggleStageFile(entry)}
+          onSelect={() =>
+            void (isStaged ? onUnstageEntry(entry) : onStageEntry(entry))
+          }
         >
-          {entry.checkState === "checked" ? "Unstage" : "Stage"}
+          {isStaged ? "Unstage" : "Stage"}
         </ContextMenuItem>
-        {entry.unstaged ? (
+        {!isStaged ? (
           <ContextMenuItem
             className={COMPACT_ITEM}
             variant="destructive"
             disabled={disabled}
-            onSelect={() => onDiscardFile(entry)}
+            onSelect={() => onDiscardEntry(entry)}
           >
-            Discard Changes
+            Discard changes
           </ContextMenuItem>
         ) : null}
 
         <ContextMenuSeparator />
 
-        {/* Copy paths */}
         <ContextMenuItem
           className={COMPACT_ITEM}
           onSelect={() => void copyToClipboard(entry.path.replace(/\\/g, "/"))}
         >
-          Copy Relative Path
+          Copy relative path
         </ContextMenuItem>
         {absolutePath ? (
           <ContextMenuItem
             className={COMPACT_ITEM}
             onSelect={() => void copyToClipboard(absolutePath)}
           >
-            Copy Absolute Path
+            Copy absolute path
           </ContextMenuItem>
         ) : null}
 
-        {/* Reveal in Finder — only for existing files */}
         {!isDeleted && absolutePath ? (
           <>
             <ContextMenuSeparator />
@@ -1391,100 +1557,3 @@ const EntryRow = memo(function EntryRow({
     </ContextMenu>
   );
 });
-
-function IconActionButton({
-  label,
-  disabled,
-  side = "left",
-  onClick,
-  children,
-}: {
-  label: string;
-  disabled?: boolean;
-  side?: "left" | "top" | "right" | "bottom";
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className="size-6 p-3 cursor-pointer rounded-md text-muted-foreground hover:text-foreground disabled:cursor-not-allowed"
-          aria-label={label}
-          disabled={disabled}
-          onClick={onClick}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent
-        side={side}
-        className={cn(SOURCE_CONTROL_TOOLTIP_CLASS, "text-[10.5px]")}
-      >
-        {label}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function CommitFeedback({
-  feedback,
-}: {
-  feedback: { tone: "error" | "success"; message: string } | null;
-}) {
-  const [visibleFeedback, setVisibleFeedback] = useState(feedback);
-  const [isVisible, setIsVisible] = useState(false);
-
-  useEffect(() => {
-    if (!feedback) {
-      setIsVisible(false);
-      return;
-    }
-    setVisibleFeedback(feedback);
-    setIsVisible(true);
-    const hideTimer = window.setTimeout(() => setIsVisible(false), 3600);
-    const clearTimer = window.setTimeout(() => {
-      setVisibleFeedback((current) =>
-        current?.message === feedback.message && current.tone === feedback.tone
-          ? null
-          : current,
-      );
-    }, 3900);
-    return () => {
-      window.clearTimeout(hideTimer);
-      window.clearTimeout(clearTimer);
-    };
-  }, [feedback]);
-
-  if (!visibleFeedback) return null;
-
-  const isError = visibleFeedback.tone === "error";
-  return (
-    <div
-      className={cn(
-        "pointer-events-none absolute inset-x-3 top-[calc(100%-0.25rem)] z-20 flex min-w-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] leading-snug shadow-lg shadow-black/15 transition-all duration-200",
-        isVisible ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0",
-        isError
-          ? "border-destructive/30 bg-card text-destructive"
-          : "border-border/70 bg-card text-muted-foreground",
-      )}
-    >
-      <span
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          isError ? "bg-destructive" : "bg-foreground/70",
-        )}
-      />
-      <span
-        className={cn(
-          "min-w-0 flex-1 truncate",
-          isError ? "text-destructive" : "text-muted-foreground",
-        )}
-      >
-        {visibleFeedback.message}
-      </span>
-    </div>
-  );
-}

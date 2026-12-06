@@ -27,7 +27,8 @@ type Props = {
   tabVisible: boolean;
   activeLeafId: number;
   blocks: boolean;
-  /** Owning tab's env — every leaf spawns on this host. */
+  isPrivate?: boolean;
+  /** Owning tab's env - every leaf spawns on this host. */
   env?: WorkspaceEnv;
   /** `docker exec -it` target for the whole tab (exec tabs are single-pane). */
   dockerExec?: DockerExecTarget;
@@ -44,6 +45,7 @@ export function PaneTreeView(props: Props) {
       tabVisible,
       activeLeafId,
       blocks,
+      isPrivate,
       env,
       dockerExec,
       zellijAttach,
@@ -74,6 +76,7 @@ export function PaneTreeView(props: Props) {
           dockerExec={dockerExec}
           zellijAttach={zellijAttach}
           blocks={blocks}
+          isPrivate={isPrivate}
           ref={b.setRef}
           onSearchReady={b.onSearchReady}
           onCwd={b.onCwd}
@@ -159,7 +162,7 @@ function DropOverlay({ leafId }: { leafId: number }) {
   const active = useTerminalDropStore((s) => s.targetLeafId === leafId);
   if (!active) return null;
   return (
-    <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-lg border border-primary/45 bg-background/70 text-xs font-medium text-foreground shadow-lg backdrop-blur-sm">
+    <div className="pointer-events-none absolute inset-2 grid place-items-center rounded-lg border border-border bg-popover/90 text-[12px] font-medium text-foreground shadow-lg backdrop-blur-sm">
       Drop file path here
     </div>
   );

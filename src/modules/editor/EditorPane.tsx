@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 import { getCustomEndpointKey } from "@/modules/ai/lib/keyring";
 import { lspFormatDocument, useLspExtension } from "@/modules/lsp";
 import { usePreferencesStore } from "@/modules/settings/preferences";
@@ -14,6 +16,8 @@ import {
 } from "@codemirror/search";
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
+import { Alert02Icon, File02Icon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { vim } from "@replit/codemirror-vim";
 import { hostIdForEnv, sshRpc } from "@/modules/ai/lib/native";
 import type { WorkspaceEnv } from "@/modules/workspace";
@@ -76,16 +80,26 @@ function RemoteImage({
   }, [path, ext, hostId]);
   if (error) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-        <div className="text-sm text-foreground">Could not load image</div>
-        <div className="text-xs text-muted-foreground">{error}</div>
+      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+        <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-destructive">
+          <HugeiconsIcon icon={Alert02Icon} size={16} strokeWidth={1.75} />
+        </div>
+        <div className="space-y-1">
+          <p className="text-[14px] font-medium text-foreground">
+            Could not load image
+          </p>
+          <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
+            {error}
+          </p>
+        </div>
       </div>
     );
   }
   if (!url) {
     return (
-      <div className="flex h-full items-center justify-center px-6 text-center text-xs text-muted-foreground">
-        Loading image…
+      <div className="flex h-full items-center justify-center gap-2 px-6 text-[12px] text-muted-foreground">
+        <Spinner className="size-3.5 text-muted-foreground" />
+        <span>Loading image...</span>
       </div>
     );
   }
@@ -605,15 +619,26 @@ export const EditorPane = memo(
 
     if (doc.status === "loading") {
       return (
-        <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-          Loading…
+        <div className="flex h-full items-center justify-center gap-2 text-[12px] text-muted-foreground">
+          <Spinner className="size-3.5 text-muted-foreground" />
+          <span>Loading...</span>
         </div>
       );
     }
     if (doc.status === "error") {
       return (
-        <div className="flex h-full items-center justify-center px-6 text-center text-xs text-destructive">
-          {doc.message}
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-destructive">
+            <HugeiconsIcon icon={Alert02Icon} size={16} strokeWidth={1.75} />
+          </div>
+          <div className="space-y-1">
+            <p className="text-[14px] font-medium text-foreground">
+              Unable to open file
+            </p>
+            <p className="max-w-md text-[12px] leading-relaxed text-muted-foreground">
+              {doc.message}
+            </p>
+          </div>
         </div>
       );
     }
@@ -643,11 +668,18 @@ export const EditorPane = memo(
         const assetUrl = convertFileSrc(path);
         if (remoteHost && !isImage) {
           return (
-            <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-              <div className="text-sm text-foreground">Remote preview</div>
-              <div className="text-xs text-muted-foreground">
-                {ext.toUpperCase()} preview from SSH hosts is not supported yet.
-                Download the file to view it locally.
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+              <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+                <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.75} />
+              </div>
+              <div className="space-y-1">
+                <p className="text-[14px] font-medium text-foreground">
+                  Remote preview unavailable
+                </p>
+                <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
+                  {ext.toUpperCase()} preview from SSH hosts is not supported
+                  yet. Download the file to view it locally.
+                </p>
               </div>
             </div>
           );
@@ -700,22 +732,29 @@ export const EditorPane = memo(
       const canForce =
         doc.status === "toolarge" && doc.size <= FORCE_READ_LIMIT;
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
-          <div className="text-sm text-foreground">
-            {doc.status === "binary" ? "Binary file" : "File too large"}
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+          <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+            <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.75} />
           </div>
-          <div className="text-xs text-muted-foreground">
-            {formatBytes(doc.size)} ·{" "}
-            {canForce ? "syntax features disabled" : "preview not supported"}
+          <div className="space-y-1">
+            <p className="text-[14px] font-medium text-foreground">
+              {doc.status === "binary" ? "Binary file" : "File too large"}
+            </p>
+            <p className="text-[12px] text-muted-foreground">
+              {formatBytes(doc.size)} ·{" "}
+              {canForce ? "Syntax features disabled" : "Preview not supported"}
+            </p>
           </div>
           {canForce && (
-            <button
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               onClick={openAnyway}
-              className="mt-2 rounded-md border border-border bg-muted/60 px-3 py-1 text-xs text-foreground hover:bg-accent"
+              className="h-8 rounded-md border-border px-3 text-[12px]"
             >
               Open anyway
-            </button>
+            </Button>
           )}
         </div>
       );

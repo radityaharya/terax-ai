@@ -1,5 +1,5 @@
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { AiDiffStatus } from "@/modules/tabs";
 import { presentableDiff, unifiedMergeView } from "@codemirror/merge";
 import { EditorState, type Extension } from "@codemirror/state";
@@ -76,13 +76,11 @@ const STATUS_LABEL: Record<AiDiffStatus, string> = {
   rejected: "Rejected",
 };
 
-const STATUS_BADGE: Record<
-  AiDiffStatus,
-  "outline" | "secondary" | "destructive"
-> = {
-  pending: "outline",
-  approved: "secondary",
-  rejected: "destructive",
+const STATUS_STYLE: Record<AiDiffStatus, string> = {
+  pending: "border-border bg-muted/50 text-foreground",
+  approved:
+    "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  rejected: "border-destructive/25 bg-destructive/10 text-destructive",
 };
 
 export function AiDiffPane({
@@ -139,53 +137,53 @@ export function AiDiffPane({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3">
+      <div className="flex h-10 shrink-0 items-center justify-between gap-3 border-b border-border px-3">
         <div className="flex min-w-0 items-center gap-2">
-          <Badge
-            className="text-[11px] px-2.5 py-2.5"
-            variant={STATUS_BADGE[status]}
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center rounded-md border px-1.5 py-0.5 text-[11px] font-medium leading-none",
+              STATUS_STYLE[status],
+            )}
           >
             {STATUS_LABEL[status]}
-          </Badge>
+          </span>
           {isNewFile ? (
-            <span className="shrink-0 rounded-full border border-border/60 bg-accent/40 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+            <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/40 px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">
               New file
             </span>
           ) : null}
           <span
-            className="truncate font-mono text-[11px] text-muted-foreground"
+            className="truncate font-mono text-[12px] text-foreground"
             title={path}
           >
             {path}
           </span>
-          <span className="flex shrink-0 items-center gap-1.5 text-[10.5px] tabular-nums">
+          <span className="flex shrink-0 items-center gap-1.5 text-[12px] font-medium tabular-nums">
             <span className="text-emerald-600 dark:text-emerald-400">
               +{stats.added}
             </span>
-            <span className="text-rose-600 dark:text-rose-400">
-              −{stats.removed}
-            </span>
+            <span className="text-destructive">-{stats.removed}</span>
           </span>
         </div>
         {status === "pending" ? (
           <div className="flex shrink-0 items-center gap-1.5">
             <Button
               size="sm"
-              variant="default"
-              onClick={onAccept}
-              className="h-7 gap-1.5"
+              variant="ghost"
+              onClick={onReject}
+              className="h-7 gap-1.5 rounded-md px-2.5 text-[12px]"
             >
-              <HugeiconsIcon icon={Tick02Icon} size={13} strokeWidth={2} />
-              Accept
+              <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.75} />
+              Reject
             </Button>
             <Button
               size="sm"
-              variant="ghost"
-              onClick={onReject}
-              className="h-7 gap-1.5"
+              variant="default"
+              onClick={onAccept}
+              className="h-7 gap-1.5 rounded-md px-2.5 text-[12px]"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={2} />
-              Reject
+              <HugeiconsIcon icon={Tick02Icon} size={13} strokeWidth={1.75} />
+              Accept
             </Button>
           </div>
         ) : null}

@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import { useComposer, ACCEPTED_FILES } from "@/modules/ai/lib/composer";
+import { ACCEPTED_FILES, useComposer } from "@/modules/ai/lib/composer";
 import {
   Add01Icon,
   ArrowUpIcon,
@@ -7,9 +7,10 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRef } from "react";
+import { AgentSwitcher } from "./AgentSwitcher";
 import { AiComposerInput } from "./AiComposerInput";
-import { ChipsRow } from "./ChipsRow";
 import { ModelDropdown } from "./AiStatusBarControls";
+import { ChipsRow } from "./ChipsRow";
 
 export function AgentComposer() {
   const c = useComposer();
@@ -17,7 +18,7 @@ export function AgentComposer() {
 
   return (
     <div className="shrink-0 px-3 pb-3 pt-2">
-      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-2.5 shadow-sm">
+      <div className="@container flex flex-col gap-1.5 rounded-xl border border-border bg-card p-2.5 shadow-sm transition-colors focus-within:border-ring/60">
         <ChipsRow
           files={c.files}
           onRemoveFile={c.removeFile}
@@ -33,8 +34,8 @@ export function AgentComposer() {
           onRemoveCommand={(name) => c.removeCommand(name)}
         />
         <AiComposerInput />
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-0.5">
+        <div className="flex min-w-0 items-center justify-between gap-1.5 pt-0.5">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -51,27 +52,29 @@ export function AgentComposer() {
               variant="ghost"
               size="icon"
               title="Attach file or image"
+              aria-label="Attach file or image"
               onClick={() => fileInputRef.current?.click()}
               disabled={c.isBusy}
-              className="size-6 rounded-md text-muted-foreground hover:text-foreground"
+              className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
             >
-              <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.75} />
+              <HugeiconsIcon icon={Add01Icon} size={15} strokeWidth={1.75} />
             </Button>
+            <AgentSwitcher />
             <ModelDropdown />
           </div>
           {c.isBusy ? (
             <Button
               type="button"
               size="icon"
-              variant="ghost"
+              variant="secondary"
               onClick={c.stop}
-              className="size-6"
+              className="size-7 shrink-0 rounded-md bg-secondary text-secondary-foreground hover:bg-accent"
               aria-label="Stop"
               title="Stop"
             >
               <HugeiconsIcon
                 icon={StopCircleIcon}
-                size={14}
+                size={15}
                 strokeWidth={1.75}
               />
             </Button>
@@ -81,11 +84,11 @@ export function AgentComposer() {
               size="icon"
               onClick={c.submit}
               disabled={!c.canSend}
-              className="size-6 rounded-md"
+              className="size-7 shrink-0 rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
               aria-label="Send"
               title="Send (Enter)"
             >
-              <HugeiconsIcon icon={ArrowUpIcon} size={14} strokeWidth={1.75} />
+              <HugeiconsIcon icon={ArrowUpIcon} size={15} strokeWidth={2} />
             </Button>
           )}
         </div>

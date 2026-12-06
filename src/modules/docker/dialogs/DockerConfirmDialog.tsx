@@ -110,7 +110,7 @@ export function DockerConfirmDialog() {
         if (!open) cancel();
       }}
     >
-      <DialogContent className="gap-4 p-5 sm:max-w-[440px]">
+      <DialogContent className="gap-4 rounded-xl border border-border bg-popover p-5 shadow-lg sm:max-w-[440px]">
         <DialogHeader className="gap-1 text-left">
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
             {actionIcon(pending.actionLabel, pending.actionVariant)}
@@ -123,14 +123,13 @@ export function DockerConfirmDialog() {
           ) : null}
         </DialogHeader>
 
-        {/* Resource card: clearly highlights the target entity being manipulated */}
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/40 p-3">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="text-[11px] font-medium text-muted-foreground">
               {pending.resourceKind}
             </span>
             {pending.hostAlias ? (
-              <span className="truncate text-[10px] text-muted-foreground/80">
+              <span className="truncate text-[11px] text-muted-foreground">
                 Host:{" "}
                 <span className="font-mono text-foreground">
                   {pending.hostAlias}
@@ -140,7 +139,7 @@ export function DockerConfirmDialog() {
           </div>
 
           <div
-            className="break-all font-mono text-xs font-semibold text-foreground"
+            className="break-all font-mono text-xs font-medium text-foreground"
             title={pending.resourceName}
           >
             {pending.resourceName}
@@ -157,7 +156,7 @@ export function DockerConfirmDialog() {
         </div>
 
         {pending.warning ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-destructive">
+          <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-xs leading-relaxed text-destructive">
             {pending.warning}
           </div>
         ) : null}
@@ -168,7 +167,7 @@ export function DockerConfirmDialog() {
             variant="ghost"
             size="sm"
             onClick={cancel}
-            className="h-8 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 rounded-md text-xs text-muted-foreground hover:text-foreground"
           >
             Cancel
           </Button>
@@ -177,7 +176,7 @@ export function DockerConfirmDialog() {
             variant={isDestructive ? "destructive" : "default"}
             size="sm"
             onClick={confirm}
-            className="h-8 text-xs font-medium"
+            className="h-8 rounded-md text-xs font-medium"
           >
             {pending.actionLabel}
           </Button>

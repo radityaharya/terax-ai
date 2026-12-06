@@ -34,15 +34,15 @@ export function TodoStrip({ sessionId }: Props) {
   const pct = Math.round((completed / todos.length) * 100);
 
   return (
-    <div className="flex flex-col min-h-0 shrink-0 border-t-2 border-border/40 bg-muted/80 px-3 py-1.5 max-h-[35%] shadow-[0_-4px_12px_-8px_rgba(0,0,0,0.2)]">
-      <div className="my-1.5 flex items-center gap-2 shrink-0">
-        <span className="text-[11px] font-medium text-foreground">Todos</span>
+    <div className="flex max-h-[35%] min-h-0 shrink-0 flex-col border-t border-border bg-background px-3 py-2">
+      <div className="mb-1.5 flex shrink-0 items-center gap-2">
+        <span className="text-[12px] font-medium text-foreground">Todos</span>
         <Progress value={pct} className="h-1 flex-1" />
-        <span className="text-[11px] tabular-nums font-mono text-muted-foreground">
+        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
           {completed}/{todos.length}
         </span>
       </div>
-      <ScrollArea className="flex-1 min-h-0">
+      <ScrollArea className="min-h-0 flex-1">
         <ul className="flex flex-col gap-0.5">
           {todos.map((t) => (
             <TodoRow key={t.id} todo={t} />
@@ -58,11 +58,11 @@ function TodoRow({ todo }: { todo: Todo }) {
   const row = (
     <li
       className={cn(
-        "flex items-start gap-2 rounded px-1.5 py-1 text-[11px] leading-snug",
-        isInProgress && "border-l-2 border-foreground/50 bg-muted/40",
+        "flex min-h-7 items-start gap-2 rounded-md px-2 py-1 text-[12px] leading-snug",
+        isInProgress && "bg-accent/60",
       )}
     >
-      <span className="mt-[2px] inline-flex size-3.5 shrink-0 items-center justify-center">
+      <span className="mt-[2px] inline-flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">
         {isInProgress ? (
           <Spinner className="size-3" />
         ) : (
@@ -70,6 +70,7 @@ function TodoRow({ todo }: { todo: Todo }) {
             icon={
               todo.status === "completed" ? CheckmarkSquare02Icon : SquareIcon
             }
+            size={14}
             strokeWidth={1.75}
           />
         )}
@@ -78,7 +79,7 @@ function TodoRow({ todo }: { todo: Todo }) {
         className={cn(
           "min-w-0 flex-1",
           todo.status === "completed"
-            ? "text-muted-foreground/60 line-through"
+            ? "text-muted-foreground/70 line-through"
             : isInProgress
               ? "text-foreground"
               : "text-muted-foreground",

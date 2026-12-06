@@ -1,3 +1,10 @@
+import {
+  PanelEmpty,
+  PanelHeader,
+  PanelIconButton,
+  PanelLoading,
+  PanelNotice,
+} from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -8,9 +15,17 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   FileAddIcon,
   Folder01Icon,
   FolderAddIcon,
+  MoreHorizontalIcon,
   PinIcon,
   Refresh01Icon,
   Search01Icon,
@@ -44,7 +59,7 @@ import {
   relativePath,
   revealInFinder,
 } from "./lib/contextActions";
-import { FileIcon, FolderIcon } from "./FileIcon";
+import { FileIcon } from "./FileIcon";
 import {
   isPasteShortcut,
   pasteClipboardFiles,
@@ -130,7 +145,7 @@ type Row =
       message: string;
     };
 
-const ROW_HEIGHT = 24;
+const ROW_HEIGHT = 28;
 const PASTE_HINT = IS_MAC ? "⌘V" : "Ctrl+V";
 const OVERSCAN = 8;
 
@@ -537,16 +552,19 @@ export const FileExplorer = memo(
 
     if (!effectiveRoot) {
       return (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-          <HugeiconsIcon
-            icon={Folder01Icon}
-            size={24}
-            strokeWidth={1.5}
-            className="text-muted-foreground"
+        <div className="flex h-full min-h-0 flex-col">
+          <PanelHeader title="Files" />
+          <PanelEmpty
+            icon={
+              <HugeiconsIcon
+                icon={Folder01Icon}
+                size={16}
+                strokeWidth={1.75}
+              />
+            }
+            title="No folder open"
+            description="Open a terminal or workspace to browse files."
           />
-          <div className="text-xs text-muted-foreground">
-            No current directory
-          </div>
         </div>
       );
     }
@@ -690,90 +708,118 @@ export const FileExplorer = memo(
     return (
       <div
         ref={containerRef}
-        className="flex h-full flex-col outline-none"
+        className="flex h-full min-h-0 flex-col outline-none"
         tabIndex={0}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex h-8 shrink-0 items-center gap-1 border-b border-border/60 px-2">
-          <span
-            className="flex flex-1 items-center truncate text-xs font-medium text-foreground/80"
-            title={effectiveRoot ?? undefined}
-          >
-            <FolderIcon
-              name={basename(effectiveRoot)}
-              height={15}
-              width={15}
-              className="mx-1.5"
-            />
-            {basename(effectiveRoot ?? "")}
-          </span>
-          {hostLabel && (
+        <PanelHeader
+          title={
             <span
-              className="max-w-28 truncate rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
-              title={hostLabel}
+              className="flex min-w-0 items-center gap-1.5"
+              title={effectiveRoot ?? undefined}
             >
-              {hostLabel}
+              <span className="truncate text-[13px] font-semibold text-foreground">
+                {basename(effectiveRoot ?? "")}
+              </span>
+              {pinned ? (
+                <HugeiconsIcon
+                  icon={PinIcon}
+                  size={12}
+                  strokeWidth={1.9}
+                  className="shrink-0 text-muted-foreground"
+                />
+              ) : null}
             </span>
-          )}
-
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 text-muted-foreground hover:text-foreground"
-            onClick={() => setIsSearchOpen((v) => !v)}
-            title="Search files"
-            aria-label="Search files"
-          >
-            <HugeiconsIcon icon={Search01Icon} size={13} strokeWidth={2} />
-          </Button>
-
-          {onTogglePin && (
-            <Button
-              variant="ghost"
-              size="icon"
-              className={
-                pinned
-                  ? "size-6 text-primary hover:text-primary"
-                  : "size-6 text-muted-foreground hover:text-foreground"
-              }
-              onClick={onTogglePin}
-              title={
-                pinned
-                  ? "Unpin explorer (follow active terminal)"
-                  : "Pin explorer to this directory"
-              }
-            >
-              <HugeiconsIcon icon={PinIcon} size={13} strokeWidth={2} />
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 text-muted-foreground hover:text-foreground"
-            onClick={() => effectiveRoot && tree.beginCreate(effectiveRoot, "file")}
-            title="New file"
-          >
-            <HugeiconsIcon icon={FileAddIcon} size={13} strokeWidth={2} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 text-muted-foreground hover:text-foreground"
-            onClick={() => effectiveRoot && tree.beginCreate(effectiveRoot, "dir")}
-            title="New folder"
-          >
-            <HugeiconsIcon icon={FolderAddIcon} size={13} strokeWidth={2} />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-6 text-muted-foreground hover:text-foreground"
-            onClick={() => effectiveRoot && tree.refresh(effectiveRoot)}
-            title="Refresh"
-          >
-            <HugeiconsIcon icon={Refresh01Icon} size={12} strokeWidth={2} />
-          </Button>
-        </div>
+          }
+          context={hostLabel ?? undefined}
+          contextTooltip={hostLabel ?? undefined}
+          actions={
+            <>
+              <PanelIconButton
+                label="Search files"
+                active={isSearchOpen}
+                onClick={() => setIsSearchOpen((v) => !v)}
+              >
+                <HugeiconsIcon
+                  icon={Search01Icon}
+                  size={15}
+                  strokeWidth={1.75}
+                />
+              </PanelIconButton>
+              <PanelIconButton
+                label="New file"
+                onClick={() =>
+                  effectiveRoot && tree.beginCreate(effectiveRoot, "file")
+                }
+              >
+                <HugeiconsIcon
+                  icon={FileAddIcon}
+                  size={15}
+                  strokeWidth={1.75}
+                />
+              </PanelIconButton>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <PanelIconButton label="More file actions">
+                    <HugeiconsIcon
+                      icon={MoreHorizontalIcon}
+                      size={15}
+                      strokeWidth={1.75}
+                    />
+                  </PanelIconButton>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  align="end"
+                  className="min-w-48 rounded-lg p-1"
+                >
+                  <DropdownMenuItem
+                    className={COMPACT_ITEM}
+                    onSelect={() =>
+                      effectiveRoot && tree.beginCreate(effectiveRoot, "dir")
+                    }
+                  >
+                    <HugeiconsIcon
+                      icon={FolderAddIcon}
+                      size={14}
+                      strokeWidth={1.75}
+                      className="text-muted-foreground"
+                    />
+                    New folder
+                  </DropdownMenuItem>
+                  {onTogglePin ? (
+                    <DropdownMenuItem
+                      className={COMPACT_ITEM}
+                      onSelect={onTogglePin}
+                    >
+                      <HugeiconsIcon
+                        icon={PinIcon}
+                        size={14}
+                        strokeWidth={1.75}
+                        className="text-muted-foreground"
+                      />
+                      {pinned
+                        ? "Unpin folder (follow terminal)"
+                        : "Pin to this folder"}
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className={COMPACT_ITEM}
+                    onSelect={() => effectiveRoot && tree.refresh(effectiveRoot)}
+                  >
+                    <HugeiconsIcon
+                      icon={Refresh01Icon}
+                      size={14}
+                      strokeWidth={1.75}
+                      className="text-muted-foreground"
+                    />
+                    Refresh
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          }
+        />
 
         <ExplorerSearch
           ref={searchRef}
@@ -799,9 +845,9 @@ export const FileExplorer = memo(
                 ref={scrollRef}
                 data-explorer-drop=""
                 className={cn(
-                  "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]",
+                  "min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 py-1 [scrollbar-gutter:stable]",
                   rootIsDropTarget &&
-                    "rounded-sm ring-1 ring-inset ring-primary/50",
+                    "rounded-md ring-1 ring-inset ring-ring/60",
                 )}
                 onPointerDown={dnd.onPointerDown}
                 onClickCapture={dnd.onClickCapture}
@@ -833,14 +879,16 @@ export const FileExplorer = memo(
               >
                 {pendingAtRoot ? (
                   <div
-                    className="flex h-6 w-full min-w-0 items-center gap-2 px-1.5 text-[13px]"
-                    style={{ paddingLeft: 6 }}
+                    className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md pr-2 text-[13px]"
+                    style={{ paddingLeft: 8 }}
                   >
                     <span className="size-3.5 shrink-0" />
                     {pendingAtRoot.kind === "dir" ? (
-                      <FolderIcon
-                        name=""
-                        className="size-4 shrink-0 opacity-70"
+                      <HugeiconsIcon
+                        icon={Folder01Icon}
+                        size={15}
+                        strokeWidth={1.75}
+                        className="shrink-0 text-muted-foreground"
                       />
                     ) : (
                       <FileIcon
@@ -859,16 +907,49 @@ export const FileExplorer = memo(
                   </div>
                 ) : null}
                 {root?.status === "loading" && (
-                  <div className="px-3 py-2 text-[11px] text-muted-foreground">
-                    Loading…
-                  </div>
+                  <PanelLoading
+                    variant="skeleton"
+                    rows={6}
+                    label="Loading folder..."
+                  />
                 )}
                 {root?.status === "error" && (
-                  <div className="px-3 py-2 text-[11px] text-destructive">
-                    {root.message}
+                  <div className="p-2">
+                    <PanelNotice
+                      tone="error"
+                      title="Could not load folder"
+                      message={root.message}
+                      action={
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          className="h-7 rounded-md text-xs"
+                          onClick={() =>
+                            effectiveRoot && tree.refresh(effectiveRoot)
+                          }
+                        >
+                          Retry
+                        </Button>
+                      }
+                    />
                   </div>
                 )}
-                {root?.status === "loaded" ? (
+                {root?.status === "loaded" &&
+                rows.length === 0 &&
+                !pendingAtRoot ? (
+                  <PanelEmpty
+                    icon={
+                      <HugeiconsIcon
+                        icon={Folder01Icon}
+                        size={16}
+                        strokeWidth={1.75}
+                      />
+                    }
+                    title="Folder is empty"
+                    description="Create a new file or folder to get started."
+                  />
+                ) : null}
+                {root?.status === "loaded" && rows.length > 0 ? (
                   <div
                     style={{
                       height: virtualizer.getTotalSize(),
@@ -1141,7 +1222,7 @@ export const FileExplorer = memo(
         {dnd.dragLabel ? (
           <div
             ref={dnd.ghostRef}
-            className="pointer-events-none fixed left-0 top-0 z-50 flex items-center gap-1.5 rounded-sm border border-border/70 bg-card/95 px-2 py-1 text-[12px] text-foreground shadow-md"
+            className="pointer-events-none fixed left-0 top-0 z-50 flex items-center gap-1.5 rounded-md border border-border bg-popover px-2 py-1 text-xs text-popover-foreground shadow-lg"
           >
             {dnd.dragLabel}
           </div>

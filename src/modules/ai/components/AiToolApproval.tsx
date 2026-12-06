@@ -63,20 +63,18 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
   const input = part.input as Record<string, unknown>;
 
   return (
-    <div className="rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+    <div className="rounded-lg border border-border bg-card">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <span className="size-1.5 shrink-0 rounded-full bg-amber-500 terax-attention-pulse" />
         <HugeiconsIcon
           icon={Icon}
-          size={13}
+          size={14}
           strokeWidth={1.75}
           className="shrink-0 text-muted-foreground"
         />
-        <span className="text-[12px] font-medium text-foreground">
-          {label}
-        </span>
-        <span className="ml-auto text-[10px] text-muted-foreground">
-          needs approval
+        <span className="text-[13px] font-medium text-foreground">{label}</span>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          Needs approval
         </span>
       </div>
 
@@ -84,23 +82,23 @@ function AiToolApprovalImpl({ part, toolName, onRespond }: Props) {
         <PreviewBlock toolName={toolName} input={input} />
       </div>
 
-      <div className="flex items-center justify-end gap-1.5 border-t border-border/60 px-3 py-2">
+      <div className="flex items-center justify-end gap-1.5 border-t border-border px-3 py-2">
         <Button
           size="sm"
           variant="ghost"
           onClick={() => onRespond(false)}
-          className="h-7 gap-1.5 rounded-md text-[11px]"
+          className="h-7 gap-1.5 rounded-md px-2.5 text-[12px]"
         >
-          <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
+          <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.75} />
           Deny
         </Button>
         <Button
           size="sm"
           variant="default"
           onClick={() => onRespond(true)}
-          className="h-7 gap-1.5 rounded-md text-[11px]"
+          className="h-7 gap-1.5 rounded-md px-2.5 text-[12px]"
         >
-          <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2} />
+          <HugeiconsIcon icon={Tick02Icon} size={13} strokeWidth={2} />
           Approve
         </Button>
       </div>
@@ -127,20 +125,20 @@ function AcpPermissionCard({
     permission.rawInput !== undefined && permission.rawInput !== null;
 
   return (
-    <div className="rounded-lg border border-border bg-card shadow-sm">
-      <div className="flex items-center gap-2 border-b border-border/60 px-3 py-2">
+    <div className="rounded-lg border border-border bg-card">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2">
         <span className="size-1.5 shrink-0 rounded-full bg-amber-500 terax-attention-pulse" />
         <HugeiconsIcon
           icon={Icon}
-          size={13}
+          size={14}
           strokeWidth={1.75}
           className="shrink-0 text-muted-foreground"
         />
-        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-foreground">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
           {permission.title}
         </span>
-        <span className="shrink-0 text-[10px] text-muted-foreground">
-          needs approval
+        <span className="shrink-0 text-[11px] text-muted-foreground">
+          Needs approval
         </span>
       </div>
 
@@ -156,7 +154,7 @@ function AcpPermissionCard({
             </div>
           ) : null}
           {hasRawInput ? (
-            <pre className="max-h-40 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+            <pre className="max-h-40 overflow-auto rounded-md border border-border bg-muted/50 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
               {typeof permission.rawInput === "string"
                 ? permission.rawInput
                 : JSON.stringify(permission.rawInput, null, 2)}
@@ -165,7 +163,7 @@ function AcpPermissionCard({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border/60 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border px-3 py-2">
         {permission.options.map((opt) => {
           const isReject =
             opt.kind === "reject_once" || opt.kind === "reject_always";
@@ -177,12 +175,12 @@ function AcpPermissionCard({
               onClick={() =>
                 selectAcpPermission(permission.approvalId, opt.optionId)
               }
-              className="h-7 gap-1.5 rounded-md text-[11px]"
+              className="h-7 gap-1.5 rounded-md px-2.5 text-[12px]"
             >
               <HugeiconsIcon
                 icon={isReject ? Cancel01Icon : Tick02Icon}
-                size={12}
-                strokeWidth={2}
+                size={13}
+                strokeWidth={1.75}
               />
               {opt.name}
             </Button>
@@ -213,13 +211,13 @@ function PreviewBlock({
     return (
       <div className="space-y-1.5">
         {cwd && (
-          <div className="font-mono text-[10.5px] text-muted-foreground">
+          <div className="font-mono text-[11px] text-muted-foreground">
             {cwd}
           </div>
         )}
         <pre
           className={cn(
-            "max-h-40 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed",
+            "max-h-40 overflow-auto rounded-md border border-border bg-muted/50 p-2 font-mono text-[11px] leading-relaxed",
           )}
         >
           {String(input.command ?? "")}
@@ -232,8 +230,8 @@ function PreviewBlock({
     const lines = content ? content.split("\n").length : 0;
     return (
       <div className="space-y-0.5 font-mono text-[11px]">
-        <div className="text-muted-foreground">{String(input.path ?? "")}</div>
-        <div className="text-[10.5px] text-muted-foreground/80">
+        <div className="text-foreground">{String(input.path ?? "")}</div>
+        <div className="text-muted-foreground">
           {lines} line{lines === 1 ? "" : "s"} · review in the diff tab
         </div>
       </div>
@@ -246,11 +244,11 @@ function PreviewBlock({
     const added = newStr ? newStr.split("\n").length : 0;
     return (
       <div className="space-y-0.5 font-mono text-[11px]">
-        <div className="text-muted-foreground">
+        <div className="text-foreground">
           {String(input.path ?? "")}
           {input.replace_all ? " · replace all" : ""}
         </div>
-        <div className="text-[10.5px] text-muted-foreground/80">
+        <div className="text-muted-foreground">
           -{removed} / +{added} line{added === 1 && removed === 1 ? "" : "s"} ·
           review in the diff tab
         </div>
@@ -263,8 +261,8 @@ function PreviewBlock({
       : [];
     return (
       <div className="space-y-0.5 font-mono text-[11px]">
-        <div className="text-muted-foreground">{String(input.path ?? "")}</div>
-        <div className="text-[10.5px] text-muted-foreground/80">
+        <div className="text-foreground">{String(input.path ?? "")}</div>
+        <div className="text-muted-foreground">
           {edits.length} edit{edits.length === 1 ? "" : "s"} · review in the
           diff tab
         </div>
@@ -279,7 +277,7 @@ function PreviewBlock({
     );
   }
   return (
-    <pre className="overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
+    <pre className="overflow-auto rounded-md border border-border bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
       {JSON.stringify(input, null, 2)}
     </pre>
   );

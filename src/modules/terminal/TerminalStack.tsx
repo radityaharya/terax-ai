@@ -106,6 +106,7 @@ export function TerminalStack({
               tabVisible={tabVisible}
               activeLeafId={t.activeLeafId}
               blocks={t.blocks ?? false}
+              isPrivate={t.private === true}
               env={t.env}
               dockerExec={t.dockerExec}
               zellijAttach={t.zellijAttach}

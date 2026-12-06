@@ -1,4 +1,3 @@
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -39,7 +38,7 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
   const setActiveId = useAgentsStore((s) => s.setActiveId);
 
   const list = useAgentsStore.getState().all();
-  void customAgents; // keeps the store subscription alive
+  void customAgents;
 
   const active = list.find((a) => a.id === activeId) ?? list[0];
   const builtIn = list.filter((a) => a.builtIn);
@@ -49,28 +48,48 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button
-          size="xs"
-          variant="outline"
+        <button
+          type="button"
           className={cn(
-            !isMiniWindow
-              ? "flex h-6 items-center gap-1 rounded-md border border-border/60 bg-card px-1.5 text-[10.5px] text-muted-foreground transition-colors hover:border-border hover:bg-accent hover:text-foreground"
-              : "text-xs mr-1",
+            "inline-flex h-7 w-7 shrink-0 items-center justify-center gap-1 rounded-md text-[12px] font-normal text-muted-foreground transition-colors",
+            "@[320px]:w-auto @[320px]:px-1.5",
+            "hover:bg-accent/60 hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            isMiniWindow && "mr-1 w-auto px-1.5",
           )}
-          title={`Agent: ${active.name}`}
+          title={`Mode: ${active.name}`}
+          aria-label={`Mode: ${active.name}`}
         >
-          <HugeiconsIcon icon={ActiveIcon} size={11} strokeWidth={1.75} />
-          <span className="max-w-[7rem] truncate">{active.name}</span>
+          <HugeiconsIcon
+            icon={ActiveIcon}
+            size={14}
+            strokeWidth={1.75}
+            className="shrink-0"
+          />
+          <span
+            className={cn(
+              "max-w-[5.5rem] truncate",
+              !isMiniWindow && "hidden @[320px]:inline",
+            )}
+          >
+            {active.name}
+          </span>
           <HugeiconsIcon
             icon={ArrowDown01Icon}
-            size={10}
-            strokeWidth={2}
-            className="opacity-70"
+            size={12}
+            strokeWidth={1.75}
+            className={cn(
+              "shrink-0 opacity-70",
+              !isMiniWindow && "hidden @[320px]:inline",
+            )}
           />
-        </Button>
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-60">
-        <div className="px-2 pt-1.5 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+      <DropdownMenuContent
+        align="start"
+        className="min-w-60 rounded-lg border border-border bg-popover p-1 shadow-lg ring-0"
+      >
+        <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
           Built-in
         </div>
         {builtIn.map((a) => {
@@ -80,31 +99,33 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
               key={a.id}
               onSelect={() => setActiveId(a.id)}
               className={cn(
-                "flex items-start gap-2 pr-2 text-[12px]",
-                a.id === activeId && "bg-accent/40",
+                "flex items-start gap-2 rounded-md px-2 py-1.5 text-[13px] font-normal focus:bg-accent/60",
+                a.id === activeId && "bg-accent",
               )}
             >
               <HugeiconsIcon
                 icon={Icon}
-                size={13}
+                size={14}
                 strokeWidth={1.75}
                 className={cn(
-                  "mt-0.5",
+                  "mt-0.5 shrink-0",
                   a.id === activeId
                     ? "text-foreground"
                     : "text-muted-foreground",
                 )}
               />
               <span className="flex min-w-0 flex-1 flex-col">
-                <span>{a.name}</span>
-                <span className="line-clamp-1 text-[10.5px] text-muted-foreground">
+                <span className="truncate leading-snug text-foreground">
+                  {a.name}
+                </span>
+                <span className="line-clamp-1 text-[11px] text-muted-foreground">
                   {a.description}
                 </span>
               </span>
               {a.id === activeId ? (
                 <HugeiconsIcon
                   icon={Tick02Icon}
-                  size={12}
+                  size={14}
                   strokeWidth={2}
                   className="mt-0.5 shrink-0 text-foreground"
                 />
@@ -114,8 +135,8 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
         })}
         {custom.length > 0 ? (
           <>
-            <DropdownMenuSeparator />
-            <div className="px-2 pt-1 pb-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase">
+            <DropdownMenuSeparator className="my-1 bg-border" />
+            <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
               Custom
             </div>
             {custom.map((a) => {
@@ -125,20 +146,27 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
                   key={a.id}
                   onSelect={() => setActiveId(a.id)}
                   className={cn(
-                    "flex items-start gap-2 text-[12px]",
-                    a.id === activeId && "bg-accent/40",
+                    "flex items-start gap-2 rounded-md px-2 py-1.5 text-[13px] font-normal focus:bg-accent/60",
+                    a.id === activeId && "bg-accent",
                   )}
                 >
                   <HugeiconsIcon
                     icon={Icon}
-                    size={13}
+                    size={14}
                     strokeWidth={1.75}
-                    className="mt-0.5 text-muted-foreground"
+                    className={cn(
+                      "mt-0.5 shrink-0",
+                      a.id === activeId
+                        ? "text-foreground"
+                        : "text-muted-foreground",
+                    )}
                   />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate">{a.name}</span>
+                    <span className="truncate leading-snug text-foreground">
+                      {a.name}
+                    </span>
                     {a.description ? (
-                      <span className="line-clamp-1 text-[10.5px] text-muted-foreground">
+                      <span className="line-clamp-1 text-[11px] text-muted-foreground">
                         {a.description}
                       </span>
                     ) : null}
@@ -146,7 +174,7 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
                   {a.id === activeId ? (
                     <HugeiconsIcon
                       icon={Tick02Icon}
-                      size={12}
+                      size={14}
                       strokeWidth={2}
                       className="mt-0.5 shrink-0 text-foreground"
                     />
@@ -156,13 +184,13 @@ export function AgentSwitcher({ isMiniWindow }: { isMiniWindow?: boolean }) {
             })}
           </>
         ) : null}
-        <DropdownMenuSeparator />
+        <DropdownMenuSeparator className="my-1 bg-border" />
         <DropdownMenuItem
           onSelect={() => void openSettingsWindow("agents")}
-          className="gap-2 text-[12px] text-muted-foreground"
+          className="h-7 gap-2 rounded-md px-2 py-0 text-[12px] font-normal text-muted-foreground focus:bg-accent/60 focus:text-foreground"
         >
-          <HugeiconsIcon icon={Settings01Icon} size={12} strokeWidth={1.75} />
-          Manage agents…
+          <HugeiconsIcon icon={Settings01Icon} size={14} strokeWidth={1.75} />
+          Manage agents...
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

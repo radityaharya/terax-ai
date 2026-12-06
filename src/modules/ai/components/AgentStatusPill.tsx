@@ -2,7 +2,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { AlertCircleIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useChatStore, type AgentMeta } from "../store/chatStore";
+import { type AgentMeta, useChatStore } from "../store/chatStore";
 
 type Props = {
   onClick: () => void;
@@ -23,7 +23,7 @@ export function AgentStatusPill({ onClick }: Props) {
       type="button"
       onClick={onClick}
       className={cn(
-        "flex h-6 items-center gap-1.5 rounded-md border px-1.5 text-[11px] transition-colors",
+        "flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] transition-colors",
         "animate-in fade-in-0 slide-in-from-top-1 duration-150 ease-out",
         tone,
       )}
@@ -42,19 +42,16 @@ function describe(meta: AgentMeta): {
 } {
   if (meta.status === "error") {
     return {
-      tone:
-        "border-destructive/40 bg-destructive/10 text-destructive hover:bg-destructive/15",
+      tone: "border-destructive/30 bg-card text-destructive hover:bg-accent/60",
       icon: (
-        <HugeiconsIcon icon={AlertCircleIcon} size={12} strokeWidth={1.75} />
+        <HugeiconsIcon icon={AlertCircleIcon} size={13} strokeWidth={1.75} />
       ),
       label: meta.error ?? "Error",
     };
   }
-  // thinking | streaming
   return {
-    tone:
-      "border-border/60 bg-card text-muted-foreground hover:text-foreground",
+    tone: "border-border bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground",
     icon: <Spinner className="size-3" />,
-    label: meta.step ?? "Thinking…",
+    label: meta.step ?? "Thinking...",
   };
 }

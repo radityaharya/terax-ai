@@ -1,11 +1,30 @@
+import { DockerIcon } from "@/components/icons/DockerIcon";
+import {
+  PanelEmpty,
+  PanelHeader,
+  PanelIconButton,
+  PanelLoading,
+  PanelNotice,
+  PanelRow,
+  PanelSection,
+} from "@/components/panel";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useSidebarDeckStore } from "@/modules/sidebar";
 import {
   Activity01Icon,
+  ArrowDown01Icon,
   Delete02Icon,
   File02Icon,
   HardDriveIcon,
   Refresh01Icon,
+  SearchIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useMemo, useState } from "react";
@@ -71,6 +90,23 @@ const SEGMENTS: {
   { id: "volumes", label: "Volumes" },
   { id: "networks", label: "Networks" },
 ];
+
+/** Tabs that fit a 280px sidebar; the active overflow section takes the last slot. */
+const PRIMARY_SEGMENT_COUNT = 3;
+
+type Segment = (typeof SEGMENTS)[number];
+
+export function visibleSegments(active: Segment["id"]): Segment[] {
+  const primary = SEGMENTS.slice(0, PRIMARY_SEGMENT_COUNT);
+  if (primary.some((s) => s.id === active)) return primary;
+  const current = SEGMENTS.find((s) => s.id === active);
+  return current ? [...primary.slice(0, -1), current] : primary;
+}
+
+export function overflowSegments(active: Segment["id"]): Segment[] {
+  const shown = new Set(visibleSegments(active).map((s) => s.id));
+  return SEGMENTS.filter((s) => !shown.has(s.id));
+}
 
 export function DockerPanel({
   hostId,
@@ -362,96 +398,142 @@ export function DockerPanel({
 
   if (!hostId) {
     // While spaces/tabs are still restoring, hostId is transiently null
-    // even when the tab about to become active is an SSH host — render
-    // just the title (no "host-scoped" message) so switching to the
-    // Docker view right after launch doesn't flash it before the real
-    // host resolves.
+    // even when the tab about to become active is an SSH host. Suppress the
+    // empty state until boot resolves so it does not flash on launch.
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <PanelTitle title="Docker" />
+        <PanelHeader title="Docker" />
         {booted ? (
-          <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/70">
-            Docker is host-scoped in v1. Open an SSH tab to browse its
-            containers.
-          </div>
+          <PanelEmpty
+            icon={<DockerIcon size={16} />}
+            title="No SSH host active"
+            description="Open an SSH terminal tab to inspect and manage Docker on that host."
+          />
         ) : null}
       </div>
     );
   }
 
+  const daemonChecking =
+    daemon.status === "checking" || daemon.status === "unknown";
+  const daemonReady = daemon.status === "ready";
+
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <PanelTitle
+      <PanelHeader
         title="Docker"
-        subtitle={hostAlias ?? hostId}
-        right={
-          <span className="flex items-center gap-1">
-            <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-              {daemonLabel(daemon)}
-            </span>
-            <HeaderButton label="Docker events" onClick={openEventsDeck}>
+        context={hostAlias ?? hostId}
+        actions={
+          <>
+            <PanelIconButton
+              label="Docker events"
+              disabled={!daemonReady}
+              onClick={openEventsDeck}
+            >
               <HugeiconsIcon
                 icon={Activity01Icon}
-                size={13}
+                size={15}
                 strokeWidth={1.75}
               />
-            </HeaderButton>
-            <HeaderButton
-              label="Disk usage & cleanup"
+            </PanelIconButton>
+            <PanelIconButton
+              label="Disk usage and cleanup"
+              disabled={!daemonReady}
               onClick={openCleanupDeck}
             >
               <HugeiconsIcon
                 icon={HardDriveIcon}
-                size={13}
+                size={15}
                 strokeWidth={1.75}
               />
-            </HeaderButton>
-            <HeaderButton
+            </PanelIconButton>
+            <PanelIconButton
               label="Refresh Docker"
+              disabled={daemonChecking}
               onClick={() => void refreshAll(hostId)}
             >
               <HugeiconsIcon
                 icon={Refresh01Icon}
-                size={13}
+                size={15}
                 strokeWidth={1.75}
+                className={cn(daemonChecking && "animate-spin")}
               />
-            </HeaderButton>
-          </span>
+            </PanelIconButton>
+          </>
         }
       />
-      {daemon.status === "ready" ? (
+      {daemonReady ? (
         <>
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 pb-1.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {SEGMENTS.map((s) => (
+          <div className="flex shrink-0 items-center gap-0.5 border-b border-border px-2 py-1.5">
+            {visibleSegments(segment).map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => setSegment(s.id)}
                 aria-pressed={segment === s.id}
                 className={cn(
-                  "shrink-0 rounded-md px-2 py-1 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40",
+                  "h-7 shrink-0 cursor-pointer rounded-md px-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
                   segment === s.id
                     ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               >
                 {s.label}
                 {s.id === "containers" &&
                 (containers?.items.length ?? 0) > 0 ? (
-                  <span className="ml-1 text-[10px] text-muted-foreground/70">
+                  <span className="ml-1 text-[11px] tabular-nums text-muted-foreground">
                     {containers?.items.length}
                   </span>
                 ) : null}
               </button>
             ))}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="More Docker sections"
+                  className="ml-auto flex h-7 shrink-0 cursor-pointer items-center gap-0.5 rounded-md px-1.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-accent"
+                >
+                  More
+                  <HugeiconsIcon icon={ArrowDown01Icon} size={12} strokeWidth={2} />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-36 rounded-lg p-1">
+                {overflowSegments(segment).map((s) => (
+                  <DropdownMenuItem
+                    key={s.id}
+                    className="h-7 text-[13px]"
+                    onSelect={() => setSegment(s.id)}
+                  >
+                    {s.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5 px-2 pb-1.5">
-            <input
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              placeholder={`Filter ${segment}`}
-              className="h-7 min-w-0 flex-1 rounded-md border border-border/60 bg-background px-2 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
-            />
+          <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2 pb-1.5">
+            <div className="relative min-w-0 flex-1">
+              <HugeiconsIcon
+                icon={SearchIcon}
+                size={14}
+                strokeWidth={1.75}
+                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+              <input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape" && filter) {
+                    e.preventDefault();
+                    setFilter("");
+                  }
+                }}
+                placeholder={`Filter ${segment}`}
+                aria-label={`Filter ${segment}`}
+                spellCheck={false}
+                className="h-8 w-full rounded-md border border-transparent bg-muted/50 pl-8 pr-2 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus:border-ring/40 focus:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/20"
+              />
+            </div>
             {segment === "containers" ? (
               <button
                 type="button"
@@ -459,10 +541,10 @@ export function DockerPanel({
                 aria-pressed={statsOn}
                 title={statsOn ? "Hide live stats" : "Show live stats"}
                 className={cn(
-                  "h-7 shrink-0 rounded-md px-2 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40",
+                  "h-8 shrink-0 cursor-pointer rounded-md px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
                   statsOn
                     ? "bg-accent text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                    : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               >
                 Stats
@@ -474,53 +556,64 @@ export function DockerPanel({
                   type="button"
                   onClick={openRegistryDeck}
                   title="Registry login"
-                  className="h-7 shrink-0 rounded-md px-2 text-[11px] font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="h-8 shrink-0 cursor-pointer rounded-md px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   Registry
                 </button>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
                   onClick={openPullPromptDeck}
                   title="Pull image"
-                  className="h-7 shrink-0 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary/40"
+                  className="h-8 shrink-0 cursor-pointer rounded-md px-2.5 text-xs font-medium"
                 >
                   Pull
-                </button>
+                </Button>
               </>
             ) : null}
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {segment === "containers" ? (
               containers?.loading && filteredContainers.length === 0 ? (
-                <EmptyNote text="Loading containers…" />
+                <PanelLoading label="Loading containers..." />
               ) : containers?.error && filteredContainers.length === 0 ? (
-                <EmptyNote text={containers.error} />
+                <div className="p-1">
+                  <PanelNotice tone="error" message={containers.error} />
+                </div>
               ) : statsOn && hostState?.statsError ? (
-                <EmptyNote
-                  text={`Stats unavailable: ${hostState.statsError}. Retrying…`}
-                />
+                <div className="p-1">
+                  <PanelNotice
+                    tone="warning"
+                    message={`Stats unavailable: ${hostState.statsError}. Retrying...`}
+                  />
+                </div>
               ) : filteredContainers.length === 0 ? (
-                <EmptyNote
-                  text={
+                <PanelEmpty
+                  icon={<DockerIcon size={16} />}
+                  title={
+                    filter ? "No matching containers" : "No containers"
+                  }
+                  description={
                     filter
-                      ? "No containers match the filter."
-                      : "No containers on this host."
+                      ? `No containers match "${filter.trim()}".`
+                      : "There are no containers on this host."
                   }
                 />
               ) : (
-                filteredContainers.map((c) => {
-                  const id = containerId(c);
-                  return (
-                    <ContainerRow
-                      key={id}
-                      hostId={hostId}
-                      container={c}
-                      hostAlias={hostAlias}
-                      stats={statsOn ? hostState?.stats[id] ?? null : null}
-                      {...containerHandlers(c)}
-                    />
-                  );
-                })
+                <div className="flex flex-col gap-px">
+                  {filteredContainers.map((c) => {
+                    const id = containerId(c);
+                    return (
+                      <ContainerRow
+                        key={id}
+                        hostId={hostId}
+                        container={c}
+                        hostAlias={hostAlias}
+                        stats={statsOn ? (hostState?.stats[id] ?? null) : null}
+                        {...containerHandlers(c)}
+                      />
+                    );
+                  })}
+                </div>
               )
             ) : segment === "images" ? (
               <ImagesList
@@ -572,17 +665,28 @@ export function DockerPanel({
             )}
           </div>
         </>
-      ) : daemon.status === "checking" || daemon.status === "unknown" ? (
-        <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/70">
-          Checking Docker…
-        </div>
+      ) : daemonChecking ? (
+        <PanelLoading label="Checking Docker..." />
       ) : (
-        <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/70">
-          {daemonLabel(daemon)}
-          {"message" in daemon && daemon.message ? (
-            <div className="mt-1 break-words text-[10px]">{daemon.message}</div>
-          ) : null}
-        </div>
+        <PanelEmpty
+          icon={<DockerIcon size={16} />}
+          title={daemonLabel(daemon)}
+          description={
+            "message" in daemon && daemon.message
+              ? daemon.message
+              : "Make sure Docker is installed and accessible on this host."
+          }
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 rounded-md text-xs"
+              onClick={() => void refreshAll(hostId)}
+            >
+              Retry
+            </Button>
+          }
+        />
       )}
       <DockerConfirmDialog />
     </div>
@@ -714,107 +818,79 @@ function ComposeList({
 
   if (all.length === 0 && (!cwdFiles || cwdFiles.length === 0)) {
     return (
-      <EmptyNote
-        text={
+      <PanelEmpty
+        icon={<DockerIcon size={16} />}
+        title={filter ? "No matching projects" : "No compose projects"}
+        description={
           filter
             ? "No compose projects match the filter."
-            : "No compose projects detected — run containers with a compose file to see them here."
+            : "Run containers with a compose file to see them here."
         }
       />
     );
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1">
       {cwdProject ? (
-        <section className="flex flex-col gap-1">
-          <SectionHeading
-            title="In this folder"
-            hint={cwd ?? undefined}
-          />
-          <ComposeCard
-            key={cwdProject.name}
-            hostId={hostId}
-            hostAlias={hostAlias}
-            project={cwdProject}
-            containersById={containersById}
-            statsById={statsById}
-            containerHandlers={containerHandlers}
-            availableFiles={
-              cwdFiles && cwdFiles.length > 0
-                ? cwdFiles
-                : cwdProject.files
-            }
-          />
-          {otherFolderProjects.map((p) => (
+        <PanelSection label="In this folder" hint={cwd ?? undefined}>
+          <div className="flex flex-col gap-1.5">
             <ComposeCard
-              key={p.name}
+              key={cwdProject.name}
               hostId={hostId}
               hostAlias={hostAlias}
-              project={p}
+              project={cwdProject}
               containersById={containersById}
               statsById={statsById}
               containerHandlers={containerHandlers}
+              availableFiles={
+                cwdFiles && cwdFiles.length > 0
+                  ? cwdFiles
+                  : cwdProject.files
+              }
             />
-          ))}
-        </section>
+            {otherFolderProjects.map((p) => (
+              <ComposeCard
+                key={p.name}
+                hostId={hostId}
+                hostAlias={hostAlias}
+                project={p}
+                containersById={containersById}
+                statsById={statsById}
+                containerHandlers={containerHandlers}
+              />
+            ))}
+          </div>
+        </PanelSection>
       ) : null}
 
       {restList.length > 0 ? (
-        <section className="flex flex-col gap-1">
-          {all.length > folderList.length ? (
-            <SectionHeading
-              title={folderList.length > 0 ? "All projects" : "Compose"}
-              count={restList.length}
-            />
-          ) : null}
-          {restList.map((p) => (
-            <ComposeCard
-              key={p.name}
-              hostId={hostId}
-              hostAlias={hostAlias}
-              project={p}
-              containersById={containersById}
-              statsById={statsById}
-              containerHandlers={containerHandlers}
-            />
-          ))}
-        </section>
+        <PanelSection
+          label={folderList.length > 0 ? "All projects" : "Compose"}
+          count={restList.length}
+        >
+          <div className="flex flex-col gap-1.5">
+            {restList.map((p) => (
+              <ComposeCard
+                key={p.name}
+                hostId={hostId}
+                hostAlias={hostAlias}
+                project={p}
+                containersById={containersById}
+                statsById={statsById}
+                containerHandlers={containerHandlers}
+              />
+            ))}
+          </div>
+        </PanelSection>
       ) : null}
 
       {folderList.length === 0 && restList.length === 0 ? (
-        <EmptyNote text="No compose projects match the filter." />
-      ) : null}
-    </div>
-  );
-}
-
-function SectionHeading({
-  title,
-  count,
-  hint,
-}: {
-  title: string;
-  count?: number;
-  hint?: string;
-}) {
-  return (
-    <div className="flex items-baseline gap-1.5 px-0.5">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-        {title}
-      </span>
-      {count !== undefined ? (
-        <span className="text-[10px] tabular-nums text-muted-foreground/50">
-          {count}
-        </span>
-      ) : null}
-      {hint ? (
-        <span
-          className="min-w-0 flex-1 truncate text-right font-mono text-[9px] text-muted-foreground/40"
-          title={hint}
-        >
-          {hint}
-        </span>
+        <PanelEmpty
+          icon={<DockerIcon size={16} />}
+          title="No matching projects"
+          description="No compose projects match the filter."
+        />
       ) : null}
     </div>
   );
@@ -835,15 +911,22 @@ function SwarmView({
   const [initOpen, setInitOpen] = useState(false);
   if (!swarmActive) {
     return (
-      <div className="flex flex-col gap-1.5 px-1.5 pb-2">
-        <EmptyNote text="Swarm is inactive on this host — services, nodes and stacks need an initialized swarm." />
-        <button
-          type="button"
-          onClick={() => setInitOpen(true)}
-          className="mx-auto rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90"
-        >
-          Initialize or join swarm…
-        </button>
+      <div className="flex flex-col">
+        <PanelEmpty
+          icon={<DockerIcon size={16} />}
+          title="Swarm is inactive"
+          description="Services, nodes, and stacks require an initialized swarm on this host."
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 rounded-md text-xs"
+              onClick={() => setInitOpen(true)}
+            >
+              Initialize or join swarm
+            </Button>
+          }
+        />
         {initOpen ? (
           <SwarmInitPrompt hostId={hostId} onClose={() => setInitOpen(false)} />
         ) : null}
@@ -857,14 +940,14 @@ function SwarmView({
         swarmActive
         onOpenServiceLogs={onOpenServiceLogs}
       />
-      <div className="px-1.5 pb-2">
+      <div className="pb-2">
         <button
           type="button"
           onClick={() => setSecretsOpen((v) => !v)}
           aria-expanded={secretsOpen}
-          className="w-full rounded-md border border-border/40 px-2 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+          className="flex h-7 w-full cursor-pointer items-center gap-1 rounded-md px-2 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
         >
-          {secretsOpen ? "▾" : "▸"} Secrets & configs
+          <span>Secrets and configs</span>
         </button>
         {secretsOpen ? (
           <div className="mt-1">
@@ -980,8 +1063,8 @@ function PullPromptBody({
 }) {
   return (
     <div className="flex flex-col" role="dialog" aria-label="Pull image">
-      <div className="flex flex-col gap-2 px-2.5 py-2">
-        <label className="flex flex-col gap-1 text-[11px]">
+      <div className="flex flex-col gap-2 px-3 py-2.5">
+        <label className="flex flex-col gap-1 text-xs">
           <span className="font-medium text-muted-foreground">
             Image reference
           </span>
@@ -993,30 +1076,31 @@ function PullPromptBody({
               if (e.key === "Enter") onSubmit();
               if (e.key === "Escape") onClose();
             }}
-            className="h-7 rounded-md border border-border/60 bg-background px-2 text-xs outline-none placeholder:text-muted-foreground/60 focus:border-primary/50"
+            className="h-8 rounded-md border border-border bg-background px-2.5 text-[13px] outline-none placeholder:text-muted-foreground focus:border-ring"
           />
         </label>
-        <div className="text-[10px] text-muted-foreground/70">
+        <div className="text-[11px] text-muted-foreground">
           Pulled on the remote host. Progress streams live; the images list
           refreshes when it finishes.
         </div>
       </div>
-      <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-border/60 px-2.5 py-2">
-        <button
-          type="button"
+      <div className="flex shrink-0 items-center justify-end gap-1.5 border-t border-border px-3 py-2">
+        <Button
+          variant="ghost"
+          size="sm"
           onClick={onClose}
-          className="rounded-md border border-border px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+          className="h-8 rounded-md text-xs text-muted-foreground hover:text-foreground"
         >
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          size="sm"
           disabled={!reference.trim()}
           onClick={onSubmit}
-          className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          className="h-8 rounded-md text-xs font-medium"
         >
           Pull
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -1056,34 +1140,52 @@ function ImagesList({
   }, [images?.items, filter]);
 
   if (images?.loading && filtered.length === 0) {
-    return <EmptyNote text="Loading images…" />;
+    return <PanelLoading label="Loading images..." />;
   }
   if (images?.error && filtered.length === 0) {
-    return <EmptyNote text={images.error} />;
+    return (
+      <div className="p-1">
+        <PanelNotice tone="error" message={images.error} />
+      </div>
+    );
   }
   if (filtered.length === 0 && activePulls.length === 0) {
     return (
-      <EmptyNote
-        text={
-          filter ? "No images match the filter." : "No images on this host."
+      <PanelEmpty
+        icon={<DockerIcon size={16} />}
+        title={filter ? "No matching images" : "No images"}
+        description={
+          filter
+            ? "No images match the filter."
+            : "Pull an image to get started."
+        }
+        action={
+          !filter ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="h-8 rounded-md text-xs"
+              onClick={onPull}
+            >
+              Pull image
+            </Button>
+          ) : undefined
         }
       />
     );
   }
   return (
-    <>
+    <div className="flex flex-col gap-px">
       {filtered.map((img) => {
         const id = imageId(img);
         const ref = imageRef(img);
         const update = updates[ref];
         return (
-          <div
+          <PanelRow
             key={id + ref}
-            className="group relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-accent/50"
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[12px] font-medium leading-tight">
-                {ref}
+            title={
+              <>
+                <span className="min-w-0 truncate">{ref}</span>
                 {update?.status === "available" ? (
                   <button
                     type="button"
@@ -1105,86 +1207,93 @@ function ImagesList({
                         void jobId;
                       })();
                     }}
-                    title="Update available — pull now"
-                    className="ml-1.5 rounded bg-amber-500/15 px-1 py-px text-[10px] font-medium text-amber-600 dark:text-amber-400 hover:bg-amber-500/25"
+                    title="Update available, pull now"
+                    className="shrink-0 cursor-pointer rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-600 hover:bg-amber-500/25 dark:text-amber-400"
                   >
                     update
                   </button>
                 ) : null}
                 {busyImages[id] ? (
-                  <span className="ml-1.5 text-[10px] font-normal text-muted-foreground/70">
-                    removing…
+                  <span className="shrink-0 text-[11px] font-normal text-muted-foreground">
+                    removing...
                   </span>
                 ) : null}
-              </span>
-              <span className="truncate text-[10px] leading-tight text-muted-foreground/60">
-                {`${String(img.Size ?? "")} · ${id.slice(0, 12)}${update?.status === "checking" ? " · checking updates…" : ""}`}
-              </span>
-            </span>
-            <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-              <RowButton
-                label={`Check for updates to ${ref}`}
-                onClick={() => void checkUpdate(hostId, ref)}
-              >
-                <HugeiconsIcon
-                  icon={Refresh01Icon}
-                  size={13}
-                  strokeWidth={1.75}
-                />
-              </RowButton>
-              <RowButton
-                label={`Remove image ${ref}`}
-                onClick={() => {
-                  void (async () => {
-                    const confirmed = await confirmDockerAction({
-                      title: "Remove image",
-                      actionLabel: "Remove",
-                      actionVariant: "destructive",
-                      resourceKind: "Image",
-                      resourceName: ref,
-                      resourceDetails: `ID: ${id.slice(0, 12)} · Size: ${String(img.Size ?? "")}`,
-                      hostAlias: hostAlias ?? hostId,
-                      description:
-                        "Removes this image from the remote host. Any containers referencing this image should be stopped or removed first.",
-                    });
-                    if (!confirmed) return;
-                    void removeImage(hostId, id, true);
-                  })();
-                }}
-              >
-                <HugeiconsIcon
-                  icon={Delete02Icon}
-                  size={13}
-                  strokeWidth={1.75}
-                />
-              </RowButton>
-            </span>
-          </div>
+              </>
+            }
+            subtitle={`${String(img.Size ?? "")} · ${id.slice(0, 12)}${update?.status === "checking" ? " · checking updates..." : ""}`}
+            actions={
+              <>
+                <PanelIconButton
+                  size="row"
+                  label={`Check for updates to ${ref}`}
+                  stopPropagation
+                  onClick={() => void checkUpdate(hostId, ref)}
+                >
+                  <HugeiconsIcon
+                    icon={Refresh01Icon}
+                    size={13}
+                    strokeWidth={1.75}
+                  />
+                </PanelIconButton>
+                <PanelIconButton
+                  size="row"
+                  label={`Remove image ${ref}`}
+                  danger
+                  stopPropagation
+                  onClick={() => {
+                    void (async () => {
+                      const confirmed = await confirmDockerAction({
+                        title: "Remove image",
+                        actionLabel: "Remove",
+                        actionVariant: "destructive",
+                        resourceKind: "Image",
+                        resourceName: ref,
+                        resourceDetails: `ID: ${id.slice(0, 12)} · Size: ${String(img.Size ?? "")}`,
+                        hostAlias: hostAlias ?? hostId,
+                        description:
+                          "Removes this image from the remote host. Any containers referencing this image should be stopped or removed first.",
+                      });
+                      if (!confirmed) return;
+                      void removeImage(hostId, id, true);
+                    })();
+                  }}
+                >
+                  <HugeiconsIcon
+                    icon={Delete02Icon}
+                    size={13}
+                    strokeWidth={1.75}
+                  />
+                </PanelIconButton>
+              </>
+            }
+          />
         );
       })}
       {activePulls.length > 0 ? (
-        <div className="px-2 pt-1 text-[10px] text-muted-foreground/70">
+        <div className="px-2 pt-2 text-[11px] text-muted-foreground">
           {activePulls.length} pull{activePulls.length === 1 ? "" : "s"} in
-          progress — see panels on the right.
+          progress.
         </div>
       ) : null}
       <div className="flex gap-1.5 px-2 pt-2">
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="xs"
+          className="h-7 rounded-md text-xs"
           onClick={onPull}
-          className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          Pull image…
-        </button>
-        <button
-          type="button"
+          Pull image
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          className="h-7 rounded-md text-xs text-muted-foreground"
           onClick={onRegistry}
-          className="rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          Registry login…
-        </button>
+          Registry login
+        </Button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -1214,79 +1323,87 @@ function VolumesList({
   }, [volumes?.items, filter]);
 
   if (volumes?.loading && filtered.length === 0) {
-    return <EmptyNote text="Loading volumes…" />;
+    return <PanelLoading label="Loading volumes..." />;
   }
   if (volumes?.error && filtered.length === 0) {
-    return <EmptyNote text={volumes.error} />;
+    return (
+      <div className="p-1">
+        <PanelNotice tone="error" message={volumes.error} />
+      </div>
+    );
   }
   if (filtered.length === 0) {
     return (
-      <EmptyNote
-        text={
-          filter ? "No volumes match the filter." : "No volumes on this host."
+      <PanelEmpty
+        icon={<DockerIcon size={16} />}
+        title={filter ? "No matching volumes" : "No volumes"}
+        description={
+          filter
+            ? "No volumes match the filter."
+            : "There are no Docker volumes on this host."
         }
       />
     );
   }
   return (
-    <>
+    <div className="flex flex-col gap-px">
       {filtered.map((v) => {
         const name = String(v.Name ?? "?");
         return (
-          <div
+          <PanelRow
             key={name}
-            className="group relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-accent/50"
-          >
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[12px] font-medium leading-tight">
-                {name}
-              </span>
-              <span className="truncate text-[10px] leading-tight text-muted-foreground/60">
-                {`${String(v.Driver ?? "")} · ${String(v.Scope ?? "")}`}
-              </span>
-            </span>
-            <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-              <RowButton
-                label={`Inspect volume ${name}`}
-                onClick={() => onInspect("volume", name, name)}
-              >
-                <HugeiconsIcon
-                  icon={File02Icon}
-                  size={13}
-                  strokeWidth={1.75}
-                />
-              </RowButton>
-              <RowButton
-                label={`Remove volume ${name}`}
-                onClick={() => {
-                  void (async () => {
-                    const confirmed = await confirmDockerAction({
-                      title: "Remove volume",
-                      actionLabel: "Remove",
-                      actionVariant: "destructive",
-                      resourceKind: "Volume",
-                      resourceName: name,
-                      resourceDetails: `${String(v.Driver ?? "")} · ${String(v.Scope ?? "")}`,
-                      hostAlias: hostAlias ?? hostId,
-                      description:
-                        "Permanently deletes this Docker volume and all stored data from the host.",
-                    });
-                    if (!confirmed) return;
-                    void removeVolume(hostId, name);
-                  })();
-                }}
-              >
-                <HugeiconsIcon
-                  icon={Delete02Icon}
-                  size={13}
-                  strokeWidth={1.75}
-                />
-              </RowButton>
-            </span>
-          </div>
+            title={<span className="truncate">{name}</span>}
+            subtitle={`${String(v.Driver ?? "")} · ${String(v.Scope ?? "")}`}
+            onClick={() => onInspect("volume", name, name)}
+            actions={
+              <>
+                <PanelIconButton
+                  size="row"
+                  label={`Inspect volume ${name}`}
+                  stopPropagation
+                  onClick={() => onInspect("volume", name, name)}
+                >
+                  <HugeiconsIcon
+                    icon={File02Icon}
+                    size={13}
+                    strokeWidth={1.75}
+                  />
+                </PanelIconButton>
+                <PanelIconButton
+                  size="row"
+                  label={`Remove volume ${name}`}
+                  danger
+                  stopPropagation
+                  onClick={() => {
+                    void (async () => {
+                      const confirmed = await confirmDockerAction({
+                        title: "Remove volume",
+                        actionLabel: "Remove",
+                        actionVariant: "destructive",
+                        resourceKind: "Volume",
+                        resourceName: name,
+                        resourceDetails: `${String(v.Driver ?? "")} · ${String(v.Scope ?? "")}`,
+                        hostAlias: hostAlias ?? hostId,
+                        description:
+                          "Permanently deletes this Docker volume and all stored data from the host.",
+                      });
+                      if (!confirmed) return;
+                      void removeVolume(hostId, name);
+                    })();
+                  }}
+                >
+                  <HugeiconsIcon
+                    icon={Delete02Icon}
+                    size={13}
+                    strokeWidth={1.75}
+                  />
+                </PanelIconButton>
+              </>
+            }
+          />
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -1316,16 +1433,24 @@ function NetworksList({
   }, [networks?.items, filter]);
 
   if (networks?.loading && filtered.length === 0) {
-    return <EmptyNote text="Loading networks…" />;
+    return <PanelLoading label="Loading networks..." />;
   }
   if (networks?.error && filtered.length === 0) {
-    return <EmptyNote text={networks.error} />;
+    return (
+      <div className="p-1">
+        <PanelNotice tone="error" message={networks.error} />
+      </div>
+    );
   }
   if (filtered.length === 0) {
     return (
-      <EmptyNote
-        text={
-          filter ? "No networks match the filter." : "No networks on this host."
+      <PanelEmpty
+        icon={<DockerIcon size={16} />}
+        title={filter ? "No matching networks" : "No networks"}
+        description={
+          filter
+            ? "No networks match the filter."
+            : "There are no Docker networks on this host."
         }
       />
     );
@@ -1333,79 +1458,84 @@ function NetworksList({
   const isBuiltin = (name: string) =>
     name === "bridge" || name === "host" || name === "none";
   return (
-    <>
+    <div className="flex flex-col gap-px">
       {filtered.map((n) => {
         const name = String(n.Name ?? "?");
         const builtin = isBuiltin(name);
         const netId = String(n.ID ?? n.Id ?? "");
         return (
-          <div
+          <PanelRow
             key={String(n.ID ?? n.Id ?? name)}
-            className="group relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1.5 outline-none transition-colors hover:bg-accent/50"
-          >
-            <span
-              role="img"
-              aria-label={n.Driver ? String(n.Driver) : "network"}
-              className="size-2 shrink-0 rounded-full bg-muted-foreground/40"
-            />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[12px] font-medium leading-tight">
-                {name}
-              </span>
-              <span className="truncate text-[10px] leading-tight text-muted-foreground/60">
-                {`${String(n.Driver ?? "")} · ${String(n.Scope ?? "")}`}
-              </span>
-            </span>
-            {builtin ? (
-              <span className="shrink-0 rounded bg-accent px-1 py-px text-[10px] text-muted-foreground/70">
-                builtin
-              </span>
-            ) : (
-              <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-                <RowButton
-                  label={`Inspect network ${name}`}
-                  onClick={() => onInspect("network", name, name)}
-                >
-                  <HugeiconsIcon
-                    icon={File02Icon}
-                    size={13}
-                    strokeWidth={1.75}
-                  />
-                </RowButton>
-                <RowButton
-                  label={`Remove network ${name}`}
-                  onClick={() => {
-                    void (async () => {
-                      const confirmed = await confirmDockerAction({
-                        title: "Remove network",
-                        actionLabel: "Remove",
-                        actionVariant: "destructive",
-                        resourceKind: "Network",
-                        resourceName: name,
-                        resourceDetails: netId
-                          ? `ID: ${netId.slice(0, 12)} · ${String(n.Driver ?? "")}`
-                          : undefined,
-                        hostAlias: hostAlias ?? hostId,
-                        description:
-                          "Deletes this network. Connected containers will lose connectivity.",
-                      });
-                      if (!confirmed) return;
-                      void removeNetwork(hostId, name);
-                    })();
-                  }}
-                >
-                  <HugeiconsIcon
-                    icon={Delete02Icon}
-                    size={13}
-                    strokeWidth={1.75}
-                  />
-                </RowButton>
-              </span>
-            )}
-          </div>
+            leading={
+              <span
+                role="img"
+                aria-label={n.Driver ? String(n.Driver) : "network"}
+                className="mt-1 size-2 shrink-0 rounded-full bg-muted-foreground/40"
+              />
+            }
+            title={<span className="truncate">{name}</span>}
+            subtitle={`${String(n.Driver ?? "")} · ${String(n.Scope ?? "")}`}
+            meta={
+              builtin ? (
+                <span className="text-[11px] text-muted-foreground">
+                  builtin
+                </span>
+              ) : undefined
+            }
+            onClick={builtin ? undefined : () => onInspect("network", name, name)}
+            actions={
+              !builtin ? (
+                <>
+                  <PanelIconButton
+                    size="row"
+                    label={`Inspect network ${name}`}
+                    stopPropagation
+                    onClick={() => onInspect("network", name, name)}
+                  >
+                    <HugeiconsIcon
+                      icon={File02Icon}
+                      size={13}
+                      strokeWidth={1.75}
+                    />
+                  </PanelIconButton>
+                  <PanelIconButton
+                    size="row"
+                    label={`Remove network ${name}`}
+                    danger
+                    stopPropagation
+                    onClick={() => {
+                      void (async () => {
+                        const confirmed = await confirmDockerAction({
+                          title: "Remove network",
+                          actionLabel: "Remove",
+                          actionVariant: "destructive",
+                          resourceKind: "Network",
+                          resourceName: name,
+                          resourceDetails: netId
+                            ? `ID: ${netId.slice(0, 12)} · ${String(n.Driver ?? "")}`
+                            : undefined,
+                          hostAlias: hostAlias ?? hostId,
+                          description:
+                            "Deletes this network. Connected containers will lose connectivity.",
+                        });
+                        if (!confirmed) return;
+                        void removeNetwork(hostId, name);
+                      })();
+                    }}
+                  >
+                    <HugeiconsIcon
+                      icon={Delete02Icon}
+                      size={13}
+                      strokeWidth={1.75}
+                    />
+                  </PanelIconButton>
+                </>
+              ) : undefined
+            }
+          />
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -1429,83 +1559,4 @@ function imageRef(img: {
   if (repo === "<none>" && tag === "<none>")
     return String(img.Digest ?? imageId(img));
   return `${repo}:${tag}`;
-}
-
-function PanelTitle({
-  title,
-  subtitle,
-  right,
-}: {
-  title: string;
-  subtitle?: string | null;
-  right?: React.ReactNode;
-}) {
-  return (
-    <div className="flex shrink-0 items-center justify-between px-2.5 pb-1.5 pt-2">
-      <span className="flex min-w-0 items-baseline gap-1.5 text-xs font-semibold text-foreground">
-        {title}
-        {subtitle ? (
-          <span className="truncate text-[10px] font-normal text-muted-foreground/70">
-            {subtitle}
-          </span>
-        ) : null}
-      </span>
-      {right}
-    </div>
-  );
-}
-
-function HeaderButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="flex size-6 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-    >
-      {children}
-    </button>
-  );
-}
-
-function RowButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
-    >
-      {children}
-    </button>
-  );
-}
-
-function EmptyNote({ text }: { text: string }) {
-  return (
-    <div className="px-2 py-6 text-center text-[11px] text-muted-foreground/70">
-      {text}
-    </div>
-  );
 }

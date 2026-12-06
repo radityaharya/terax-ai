@@ -17,6 +17,7 @@ import type {
   AcpToolOutput,
 } from "@/modules/acp/updates";
 import {
+  ArrowRight01Icon,
   Delete02Icon,
   File01Icon,
   FileEditIcon,
@@ -46,11 +47,11 @@ const KIND_ICON: Record<string, typeof File01Icon> = {
 
 const STATUS_DOT: Record<ToolState, string> = {
   "approval-requested": "bg-amber-500",
-  "approval-responded": "bg-sky-500",
+  "approval-responded": "bg-muted-foreground/60",
   "input-streaming": "bg-muted-foreground/40",
   "input-available": "bg-amber-500",
-  "output-available": "bg-transparent border border-muted-foreground/40",
-  "output-denied": "bg-orange-500",
+  "output-available": "bg-emerald-500/70",
+  "output-denied": "bg-amber-500",
   "output-error": "bg-destructive",
 };
 
@@ -72,15 +73,17 @@ type DiffLine = { key: string; kind: "add" | "del" | "ctx"; text: string };
 function computeCompactDiff(
   oldText: string | null | undefined,
   newText: string,
-): { lines: DiffLine[]; truncated: boolean } {
+): { lines: DiffLine[]; truncated: boolean; added: number; removed: number } {
   if (oldText == null) {
-    const added = newText.split("\n");
-    const truncated = added.length > MAX_DIFF_LINES;
+    const addedLines = newText.split("\n");
+    const truncated = addedLines.length > MAX_DIFF_LINES;
     return {
-      lines: added
+      lines: addedLines
         .slice(0, MAX_DIFF_LINES)
         .map((text, n) => ({ key: `a${n}`, kind: "add" as const, text })),
       truncated,
+      added: addedLines.length,
+      removed: 0,
     };
   }
 
@@ -111,9 +114,11 @@ function computeCompactDiff(
       out.push({ key: `p${i}`, kind: "ctx", text: oldLines[i] });
     }
   }
+  const removedCount = oldLines.length - suffix - prefix;
   for (let i = prefix; i < oldLines.length - suffix; i += 1) {
     out.push({ key: `d${i}`, kind: "del", text: oldLines[i] });
   }
+  const addedCount = newLines.length - suffix - prefix;
   for (let i = prefix; i < newLines.length - suffix; i += 1) {
     out.push({ key: `a${i}`, kind: "add", text: newLines[i] });
   }
@@ -126,7 +131,12 @@ function computeCompactDiff(
   }
 
   const truncated = out.length > MAX_DIFF_LINES;
-  return { lines: out.slice(0, MAX_DIFF_LINES), truncated };
+  return {
+    lines: out.slice(0, MAX_DIFF_LINES),
+    truncated,
+    added: Math.max(0, addedCount),
+    removed: Math.max(0, removedCount),
+  };
 }
 
 function asAcpInput(value: unknown): AcpToolInput | null {
@@ -210,6 +220,7 @@ export const AcpToolCard = memo(function AcpToolCard({
 
   const isError = state === "output-error";
   const isDenied = state === "output-denied";
+  const isRunning = state === "input-streaming" || state === "input-available";
 
   const summary =
     locations.length > 0
@@ -238,57 +249,69 @@ export const AcpToolCard = memo(function AcpToolCard({
     Boolean(errorText);
 
   return (
-    <Collapsible
-      defaultOpen={isError}
-      className="group/tool not-prose w-full"
-    >
+    <Collapsible defaultOpen={isError} className="group/tool not-prose w-full">
       <CollapsibleTrigger
         disabled={!hasDetails}
         className={cn(
-          "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left",
-          "text-[12px] transition-colors",
-          "hover:bg-muted/60 disabled:cursor-default disabled:hover:bg-transparent",
+          "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors",
+          "hover:bg-accent/60 disabled:cursor-default disabled:hover:bg-transparent",
           "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         )}
       >
-        <span
-          className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[state])}
-          title={STATUS_LABEL[state]}
-        />
         <HugeiconsIcon
           icon={Icon}
-          size={13}
+          size={14}
           strokeWidth={1.75}
           className="shrink-0 text-muted-foreground"
         />
-        <span className="min-w-0 truncate font-medium text-foreground">
+        <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
           {title}
         </span>
         {summary ? (
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
             {summary}
           </span>
         ) : (
           <span className="flex-1" />
         )}
-        {isError ? (
-          <span className="shrink-0 text-[10px] font-medium text-destructive">
-            failed
+        {isRunning ? (
+          <Spinner className="size-3 shrink-0 text-muted-foreground" />
+        ) : isError ? (
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-destructive">
+            <span className="size-1.5 rounded-full bg-destructive" />
+            Failed
           </span>
         ) : isDenied ? (
-          <span className="shrink-0 text-[10px] font-medium text-orange-500">
-            denied
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="size-1.5 rounded-full bg-amber-500" />
+            Denied
           </span>
+        ) : (
+          <span
+            className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[state])}
+            title={STATUS_LABEL[state]}
+          />
+        )}
+        {hasDetails ? (
+          <HugeiconsIcon
+            icon={ArrowRight01Icon}
+            size={13}
+            strokeWidth={1.75}
+            className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/tool:rotate-90"
+          />
         ) : null}
       </CollapsibleTrigger>
 
       {hasDetails ? (
         <CollapsibleContent className="terax-collapsible-content">
-          <div className="ml-3 mt-1 space-y-2 border-l border-border/60 pl-3 pb-1">
+          <div className="ml-2.5 mt-1 space-y-2 border-l border-border pl-3 pb-1">
             {locations.length > 0 ? (
-              <div className="space-y-0.5 font-mono text-[10.5px] text-muted-foreground">
+              <div className="space-y-0.5 font-mono text-[11px] text-muted-foreground">
                 {locations.map((loc, idx) => (
-                  <div key={`${loc.path}-${loc.line ?? idx}`} className="truncate">
+                  <div
+                    key={`${loc.path}-${loc.line ?? idx}`}
+                    className="truncate"
+                  >
                     {formatLocation(loc)}
                   </div>
                 ))}
@@ -303,17 +326,17 @@ export const AcpToolCard = memo(function AcpToolCard({
             ))}
 
             {contentText ? (
-              <pre className="max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
+              <pre className="max-h-60 overflow-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
                 {truncateText(contentText)}
               </pre>
             ) : null}
 
             {hasRawInput && !diffs.length && !contentText ? (
               <div className="space-y-1">
-                <div className="text-[10px] font-medium text-muted-foreground">
+                <div className="text-[11px] font-medium text-muted-foreground">
                   Input
                 </div>
-                <pre className="max-h-48 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
+                <pre className="max-h-48 overflow-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
                   {truncateText(
                     typeof rawInput === "string"
                       ? rawInput
@@ -325,10 +348,10 @@ export const AcpToolCard = memo(function AcpToolCard({
 
             {hasRawOutput ? (
               <div className="space-y-1">
-                <div className="text-[10px] font-medium text-muted-foreground">
+                <div className="text-[11px] font-medium text-muted-foreground">
                   Output
                 </div>
-                <pre className="max-h-60 overflow-auto rounded bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
+                <pre className="max-h-60 overflow-auto rounded-md border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap">
                   {truncateText(
                     typeof rawOutput === "string"
                       ? rawOutput
@@ -339,13 +362,8 @@ export const AcpToolCard = memo(function AcpToolCard({
             ) : null}
 
             {errorText ? (
-              <div className="space-y-1">
-                <div className="text-[10px] font-medium text-destructive">
-                  Error
-                </div>
-                <div className="rounded bg-destructive/10 px-2 py-1.5 font-mono text-[11px] text-destructive whitespace-pre-wrap">
-                  {errorText}
-                </div>
+              <div className="rounded-md border border-destructive/25 bg-card px-2.5 py-1.5 font-mono text-[11px] text-destructive whitespace-pre-wrap">
+                {errorText}
               </div>
             ) : null}
           </div>
@@ -371,148 +389,188 @@ function TerminalToolCard({
     (data.exitCode !== null && data.exitCode !== 0);
   const isDenied = state === "output-denied";
   const hasOutput = data.tail.length > 0;
+  const hasDetails = hasOutput || Boolean(errorText);
   const canExpand = data.totalLines > TERMINAL_CARD_TAIL_LINES;
   const shownText = expanded
     ? truncateText(data.fullOutput)
     : data.tail.join("\n");
 
   return (
-    <div className="not-prose w-full overflow-hidden rounded-md border border-border/60 bg-muted/25">
-      <div
-        className={cn(
-          "flex items-center gap-2 px-2.5 py-1.5 text-[12px]",
-          (hasOutput || errorText) && "border-b border-border/40 bg-muted/40",
-        )}
-      >
-        {data.running ? (
-          <Spinner className="size-3 shrink-0 text-amber-500" />
-        ) : (
-          <span
-            className={cn(
-              "size-1.5 shrink-0 rounded-full",
-              isError
-                ? "bg-destructive"
-                : isDenied
-                  ? "bg-orange-500"
-                  : data.exitCode === 0
-                    ? "bg-emerald-500"
-                    : STATUS_DOT[state],
-            )}
-            title={STATUS_LABEL[state]}
-          />
-        )}
-        <HugeiconsIcon
-          icon={TerminalIcon}
-          size={13}
-          strokeWidth={1.75}
-          className="shrink-0 text-muted-foreground"
-        />
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-[11.5px] font-medium text-foreground"
-          title={data.command}
+    <Collapsible
+      defaultOpen={data.running || isError}
+      className="group/tool not-prose w-full"
+    >
+      <div className="flex h-7 w-full items-center gap-1 rounded-md transition-colors hover:bg-accent/60">
+        <CollapsibleTrigger
+          disabled={!hasDetails}
+          className={cn(
+            "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left",
+            "disabled:cursor-default",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          )}
         >
-          {data.command}
-        </span>
-
-        {data.timedOut ? (
-          <span className="shrink-0 rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive">
-            timed out
-          </span>
-        ) : data.exitCode !== null ? (
+          <HugeiconsIcon
+            icon={TerminalIcon}
+            size={14}
+            strokeWidth={1.75}
+            className="shrink-0 text-muted-foreground"
+          />
           <span
-            className={cn(
-              "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium",
-              data.exitCode === 0
-                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                : "bg-destructive/15 text-destructive",
-            )}
+            className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground"
+            title={data.command}
           >
-            exit {data.exitCode}
+            {data.command}
           </span>
-        ) : data.signal ? (
-          <span className="shrink-0 rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive">
-            {data.signal}
-          </span>
-        ) : isDenied ? (
-          <span className="shrink-0 text-[10px] font-medium text-orange-500">
-            denied
-          </span>
-        ) : state === "output-error" ? (
-          <span className="shrink-0 text-[10px] font-medium text-destructive">
-            failed
-          </span>
-        ) : null}
+
+          {data.running ? (
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              <Spinner className="size-3" />
+              <span>Running</span>
+            </span>
+          ) : data.timedOut ? (
+            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-destructive">
+              <span className="size-1.5 rounded-full bg-destructive" />
+              timed out
+            </span>
+          ) : data.exitCode !== null ? (
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5 font-mono text-[11px]",
+                data.exitCode === 0
+                  ? "text-muted-foreground"
+                  : "text-destructive",
+              )}
+            >
+              <span
+                className={cn(
+                  "size-1.5 rounded-full",
+                  data.exitCode === 0 ? "bg-emerald-500/70" : "bg-destructive",
+                )}
+              />
+              exit {data.exitCode}
+            </span>
+          ) : data.signal ? (
+            <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] text-destructive">
+              <span className="size-1.5 rounded-full bg-destructive" />
+              {data.signal}
+            </span>
+          ) : isDenied ? (
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              <span className="size-1.5 rounded-full bg-amber-500" />
+              Denied
+            </span>
+          ) : state === "output-error" ? (
+            <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-destructive">
+              <span className="size-1.5 rounded-full bg-destructive" />
+              Failed
+            </span>
+          ) : (
+            <span
+              className={cn("size-1.5 shrink-0 rounded-full", STATUS_DOT[state])}
+              title={STATUS_LABEL[state]}
+            />
+          )}
+
+          {hasDetails ? (
+            <HugeiconsIcon
+              icon={ArrowRight01Icon}
+              size={13}
+              strokeWidth={1.75}
+              className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/tool:rotate-90"
+            />
+          ) : null}
+        </CollapsibleTrigger>
 
         {data.leafId !== null ? (
           <button
             type="button"
-            onClick={(e) => {
-              e.stopPropagation();
+            onClick={() => {
               if (data.leafId !== null) {
                 focusAcpTerminal(data.leafId);
               }
             }}
-            className="shrink-0 rounded border border-border/60 bg-background/70 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            className="mr-1 h-6 shrink-0 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
             Open terminal
           </button>
         ) : null}
       </div>
 
-      {hasOutput ? (
-        <div className="bg-background/30">
-          <pre
-            className={cn(
-              "overflow-auto px-2.5 py-1.5 font-mono text-[11px] leading-[1.4] text-foreground/90 whitespace-pre-wrap break-words",
-              expanded ? "max-h-80" : "max-h-48",
-            )}
-          >
-            {shownText}
-          </pre>
-          {canExpand ? (
-            <div className="flex items-center justify-between border-t border-border/30 px-2.5 py-1 text-[10px] text-muted-foreground">
-              <span>
-                {expanded
-                  ? `${data.totalLines} lines`
-                  : `Showing last ${TERMINAL_CARD_TAIL_LINES} of ${data.totalLines} lines`}
-              </span>
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                className="font-medium text-foreground/75 hover:text-foreground"
-              >
-                {expanded ? "Collapse" : "Show all"}
-              </button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {hasDetails ? (
+        <CollapsibleContent className="terax-collapsible-content">
+          <div className="ml-2.5 mt-1 space-y-1.5 border-l border-border pl-3 pb-1">
+            {hasOutput ? (
+              <div className="overflow-hidden rounded-lg border border-border bg-card">
+                <pre
+                  className={cn(
+                    "overflow-auto px-2.5 py-2 font-mono text-[11px] leading-relaxed text-foreground whitespace-pre-wrap break-words",
+                    expanded ? "max-h-80" : "max-h-48",
+                  )}
+                >
+                  {shownText}
+                </pre>
+                {canExpand ? (
+                  <div className="flex items-center justify-between border-t border-border px-2.5 py-1 text-[11px] text-muted-foreground">
+                    <span>
+                      {expanded
+                        ? `${data.totalLines} lines`
+                        : `Showing last ${TERMINAL_CARD_TAIL_LINES} of ${data.totalLines} lines`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpanded((v) => !v)}
+                      className="rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+                    >
+                      {expanded ? "Collapse" : "Show all"}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
-      {errorText ? (
-        <div className="border-t border-destructive/20 bg-destructive/10 px-2.5 py-1.5 font-mono text-[11px] text-destructive whitespace-pre-wrap">
-          {errorText}
-        </div>
+            {errorText ? (
+              <div className="rounded-md border border-destructive/25 bg-card px-2.5 py-1.5 font-mono text-[11px] text-destructive whitespace-pre-wrap">
+                {errorText}
+              </div>
+            ) : null}
+          </div>
+        </CollapsibleContent>
       ) : null}
-    </div>
+    </Collapsible>
   );
 }
 
 function DiffBlock({ diff }: { diff: AcpToolDiff }) {
-  const { lines, truncated } = computeCompactDiff(diff.oldText, diff.newText);
+  const { lines, truncated, added, removed } = computeCompactDiff(
+    diff.oldText,
+    diff.newText,
+  );
   return (
-    <div className="overflow-hidden rounded border border-border/50 bg-muted/30">
-      <div className="border-b border-border/40 bg-muted/50 px-2 py-1 font-mono text-[10.5px] text-muted-foreground truncate">
-        {diff.path}
+    <div className="overflow-hidden rounded-lg border border-border bg-card">
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[11px]">
+        <span className="min-w-0 truncate text-muted-foreground">
+          {diff.path}
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
+          {added > 0 ? (
+            <span className="text-emerald-600 dark:text-emerald-400">
+              +{added}
+            </span>
+          ) : null}
+          {removed > 0 ? (
+            <span className="text-destructive">-{removed}</span>
+          ) : null}
+        </span>
       </div>
       <pre className="max-h-60 overflow-auto p-1.5 font-mono text-[11px] leading-relaxed">
         {lines.map((line) => (
           <div
             key={line.key}
             className={cn(
-              "px-1 whitespace-pre-wrap break-all",
+              "rounded-sm px-1.5 whitespace-pre-wrap break-all",
               line.kind === "add" &&
-                "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
-              line.kind === "del" && "bg-destructive/12 text-destructive",
+                "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+              line.kind === "del" && "bg-destructive/10 text-destructive",
               line.kind === "ctx" && "text-muted-foreground",
             )}
           >
@@ -521,7 +579,7 @@ function DiffBlock({ diff }: { diff: AcpToolDiff }) {
           </div>
         ))}
         {truncated ? (
-          <div className="px-1 pt-1 text-[10px] italic text-muted-foreground">
+          <div className="px-1.5 pt-1 text-[11px] text-muted-foreground">
             ... diff truncated
           </div>
         ) : null}

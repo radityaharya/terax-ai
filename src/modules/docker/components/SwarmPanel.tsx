@@ -1,3 +1,4 @@
+import { PanelIconButton, PanelNotice, PanelSection } from "@/components/panel";
 import {
   ArrowDown01Icon,
   Cancel01Icon,
@@ -96,93 +97,108 @@ export function SwarmPanel({ hostId, swarmActive, onOpenServiceLogs }: Props) {
 
 
   return (
-    <div className="flex flex-col gap-2 px-1.5 pb-2">
-      {swarm?.error ? (
-        <div className="break-words rounded-md border border-destructive/30 px-2 py-1.5 text-[11px] text-destructive">
-          {swarm.error}
-        </div>
-      ) : null}
-      <SectionTitle
-        title="Services"
+    <div className="flex flex-col gap-1 pb-2">
+      {swarm?.error ? <PanelNotice tone="error" message={swarm.error} /> : null}
+      <PanelSection
+        label="Services"
         count={swarm?.services.length ?? 0}
-        onRefresh={() => void refreshSwarm(hostId)}
-        loading={swarm?.loading ?? false}
-      />
-      {(swarm?.services ?? []).length === 0 ? (
-        <div className="px-2 py-2 text-center text-[11px] text-muted-foreground/70">
-          {swarm?.loading ? "Loading services…" : "No swarm services."}
-        </div>
-      ) : (
-        (swarm?.services ?? []).map((svc) => (
-          <ServiceRow
-            key={serviceId(svc)}
-            service={svc}
-            busy={busy[serviceId(svc)]}
-            onScale={() =>
-              setScaleTarget({
-                id: serviceId(svc),
-                name: serviceName(svc),
-                replicas: String(svc.replicaHealth?.desired ?? 1),
-              })
-            }
-            onLogs={() => onOpenServiceLogs(serviceId(svc), serviceName(svc))}
-            onRollback={() => void handleRollback(svc)}
-            onRemove={() => void handleRemoveService(svc)}
+        trailing={
+          <PanelIconButton
+            size="row"
+            label="Refresh services"
+            onClick={() => void refreshSwarm(hostId)}
+          >
+            <HugeiconsIcon
+              icon={Refresh01Icon}
+              size={13}
+              strokeWidth={1.75}
+              className={swarm?.loading ? "animate-spin" : undefined}
+            />
+          </PanelIconButton>
+        }
+      >
+        {(swarm?.services ?? []).length === 0 ? (
+          <div className="px-2 py-2 text-xs text-muted-foreground">
+            {swarm?.loading ? "Loading services..." : "No swarm services."}
+          </div>
+        ) : (
+          (swarm?.services ?? []).map((svc) => (
+            <ServiceRow
+              key={serviceId(svc)}
+              service={svc}
+              busy={busy[serviceId(svc)]}
+              onScale={() =>
+                setScaleTarget({
+                  id: serviceId(svc),
+                  name: serviceName(svc),
+                  replicas: String(svc.replicaHealth?.desired ?? 1),
+                })
+              }
+              onLogs={() => onOpenServiceLogs(serviceId(svc), serviceName(svc))}
+              onRollback={() => void handleRollback(svc)}
+              onRemove={() => void handleRemoveService(svc)}
+            />
+          ))
+        )}
+        {scaleTarget ? (
+          <ScalePrompt
+            name={scaleTarget.name}
+            replicas={scaleTarget.replicas}
+            onChange={(v) => setScaleTarget({ ...scaleTarget, replicas: v })}
+            onSubmit={() => {
+              const n = Number(scaleTarget.replicas);
+              if (Number.isInteger(n) && n >= 0 && n <= 1024) {
+                void (async () => {
+                  const confirmed = await confirmDockerAction({
+                    title: "Scale swarm service",
+                    actionLabel: "Scale",
+                    actionVariant: "default",
+                    resourceKind: "Swarm Service",
+                    resourceName: scaleTarget.name,
+                    resourceDetails: `Target replicas: ${n}`,
+                    hostAlias: hostId,
+                    description: `Updates desired replica count to ${n}. Swarm will schedule or terminate tasks accordingly.`,
+                  });
+                  if (!confirmed) return;
+                  void serviceAction(hostId, "scale", scaleTarget.id, {
+                    replicas: n,
+                  });
+                })();
+              }
+              setScaleTarget(null);
+            }}
+            onClose={() => setScaleTarget(null)}
           />
-        ))
-      )}
-      {scaleTarget ? (
-        <ScalePrompt
-          name={scaleTarget.name}
-          replicas={scaleTarget.replicas}
-          onChange={(v) => setScaleTarget({ ...scaleTarget, replicas: v })}
-          onSubmit={() => {
-            const n = Number(scaleTarget.replicas);
-            if (Number.isInteger(n) && n >= 0 && n <= 1024) {
-              void (async () => {
-                const confirmed = await confirmDockerAction({
-                  title: "Scale swarm service",
-                  actionLabel: "Scale",
-                  actionVariant: "default",
-                  resourceKind: "Swarm Service",
-                  resourceName: scaleTarget.name,
-                  resourceDetails: `Target replicas: ${n}`,
-                  hostAlias: hostId,
-                  description: `Updates desired replica count to ${n}. Swarm will schedule or terminate tasks accordingly.`,
-                });
-                if (!confirmed) return;
-                void serviceAction(hostId, "scale", scaleTarget.id, { replicas: n });
-              })();
-            }
-            setScaleTarget(null);
-          }}
-          onClose={() => setScaleTarget(null)}
-        />
-      ) : null}
-      <SectionTitle title="Nodes" count={swarm?.nodes.length ?? 0} />
-      {(swarm?.nodes ?? []).map((n) => (
-        <NodeRow
-          key={nodeId(n)}
-          node={n}
-          onAction={(a) => void handleNodeAction(a, n)}
-        />
-      ))}
-      <SectionTitle title="Stacks" count={swarm?.stacks.length ?? 0} />
-      {(swarm?.stacks ?? []).length === 0 ? (
-        <div className="px-2 py-2 text-center text-[11px] text-muted-foreground/70">
-          No stacks deployed.
-        </div>
-      ) : (
-        (swarm?.stacks ?? []).map((st) => (
-          <StackCard
-            key={String(st.Name ?? "?")}
-            hostId={hostId}
-            stack={st}
-            onOpenServiceLogs={onOpenServiceLogs}
-            drift={drift[String(st.Name ?? "?")] ?? null}
+        ) : null}
+      </PanelSection>
+      <PanelSection label="Nodes" count={swarm?.nodes.length ?? 0}>
+        {(swarm?.nodes ?? []).map((n) => (
+          <NodeRow
+            key={nodeId(n)}
+            node={n}
+            onAction={(a) => void handleNodeAction(a, n)}
           />
-        ))
-      )}
+        ))}
+      </PanelSection>
+      <PanelSection label="Stacks" count={swarm?.stacks.length ?? 0}>
+        {(swarm?.stacks ?? []).length === 0 ? (
+          <div className="px-2 py-2 text-xs text-muted-foreground">
+            No stacks deployed.
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {(swarm?.stacks ?? []).map((st) => (
+              <StackCard
+                key={String(st.Name ?? "?")}
+                hostId={hostId}
+                stack={st}
+                onOpenServiceLogs={onOpenServiceLogs}
+                drift={drift[String(st.Name ?? "?")] ?? null}
+              />
+            ))}
+          </div>
+        )}
+      </PanelSection>
     </div>
   );
 }
@@ -197,42 +213,6 @@ function serviceName(s: SwarmService): string {
 
 function nodeId(n: SwarmNode): string {
   return String(n.ID ?? n.Hostname ?? "?");
-}
-
-function SectionTitle({
-  title,
-  count,
-  onRefresh,
-  loading,
-}: {
-  title: string;
-  count: number;
-  onRefresh?: () => void;
-  loading?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-1.5 px-1 pt-1">
-      <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
-        {title}
-      </span>
-      <span className="text-[10px] tabular-nums text-muted-foreground/50">{count}</span>
-      {onRefresh ? (
-        <button
-          type="button"
-          onClick={onRefresh}
-          title={`Refresh ${title.toLowerCase()}`}
-          className="flex size-5 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground"
-        >
-          <HugeiconsIcon
-            icon={Refresh01Icon}
-            size={12}
-            strokeWidth={1.75}
-            className={loading ? "animate-spin" : undefined}
-          />
-        </button>
-      ) : null}
-    </div>
-  );
 }
 
 function ServiceRow({
@@ -378,9 +358,9 @@ function ScalePrompt({
   onClose: () => void;
 }) {
   return (
-    <div className="rounded-md border border-border/40 px-2 py-1.5">
-      <div className="text-[11px] font-medium">Scale {name}</div>
-      <div className="mt-1 flex items-center gap-1.5">
+    <div className="mt-1 rounded-lg border border-border p-2.5">
+      <div className="text-xs font-medium text-foreground">Scale {name}</div>
+      <div className="mt-1.5 flex items-center gap-1.5">
         <input
           value={replicas}
           onChange={(e) => onChange(e.target.value)}
@@ -389,24 +369,21 @@ function ScalePrompt({
             if (e.key === "Enter") onSubmit();
             if (e.key === "Escape") onClose();
           }}
-          className="h-6 w-16 rounded border border-border/60 bg-background px-1.5 text-[11px] tabular-nums outline-none focus:border-primary/50"
+          className="h-7 w-16 rounded-md border border-border bg-background px-2 text-xs tabular-nums outline-none focus:border-ring"
         />
-        <span className="text-[10px] text-muted-foreground/70">replicas (0–1024)</span>
+        <span className="text-[11px] text-muted-foreground">
+          replicas (0-1024)
+        </span>
         <button
           type="button"
           onClick={onSubmit}
-          className="rounded-md bg-primary px-2 py-0.5 text-[11px] font-medium text-primary-foreground hover:opacity-90"
+          className="h-7 cursor-pointer rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:opacity-90"
         >
           Apply
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Cancel scale"
-          className="flex size-5 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground"
-        >
-          <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
-        </button>
+        <PanelIconButton size="row" label="Cancel scale" onClick={onClose}>
+          <HugeiconsIcon icon={Cancel01Icon} size={13} strokeWidth={1.75} />
+        </PanelIconButton>
       </div>
     </div>
   );

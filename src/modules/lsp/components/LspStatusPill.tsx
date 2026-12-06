@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -25,7 +26,10 @@ type Props = {
 };
 
 const PILL_CLASS =
-  "terax-pill-in ml-1.5 flex h-6 shrink-0 cursor-pointer [&_button]:cursor-pointer items-center gap-1 rounded-full border border-border/50 bg-accent/50 px-2 text-[10.5px] font-medium text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground";
+  "terax-pill-in ml-1.5 flex h-6 shrink-0 cursor-pointer [&_button]:cursor-pointer items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground";
+
+const POPOVER_CLASS =
+  "gap-2.5 rounded-lg border border-border bg-popover p-3.5 text-[12px] shadow-lg ring-0 [&_button]:cursor-pointer";
 
 export function LspStatusPill({ filePath }: Props) {
   const hint = useLspHint(filePath);
@@ -40,7 +44,7 @@ export function LspStatusPill({ filePath }: Props) {
           onClick={() => void setLspActivation(hint.preset.id, "enabled")}
           title={`Start ${hint.preset.command} for this workspace`}
         >
-          <HugeiconsIcon icon={SourceCodeIcon} size={11} strokeWidth={2} />
+          <HugeiconsIcon icon={SourceCodeIcon} size={12} strokeWidth={1.75} />
           <span>Enable {hint.preset.name} LSP</span>
         </button>
         <DismissButton preset={hint.preset} />
@@ -86,31 +90,33 @@ function ErrorPill({ preset, reason }: { preset: LspPreset; reason: string }) {
           <span>{preset.name} LSP</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        className="w-72 p-3 text-xs [&_button]:cursor-pointer"
-      >
-        <div className="mb-1 font-medium text-foreground">
-          {preset.name} language server stopped
+      <PopoverContent side="top" align="start" className={`${POPOVER_CLASS} w-72`}>
+        <div className="space-y-1">
+          <div className="text-[13px] font-semibold text-foreground">
+            {preset.name} language server stopped
+          </div>
+          <p className="leading-relaxed text-muted-foreground">{reason}</p>
         </div>
-        <p className="mb-2 text-muted-foreground">{reason}</p>
         <div className="flex items-center gap-1.5">
-          <button
+          <Button
             type="button"
-            className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 rounded-md border-border px-2.5 text-[12px]"
             onClick={() => void restartPresetSessions(preset.id)}
           >
-            <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
+            <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.75} />
             Restart
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            variant="ghost"
+            size="sm"
+            className="h-7 rounded-md px-2.5 text-[12px] text-muted-foreground"
             onClick={() => void setLspActivation(preset.id, "dismissed")}
           >
             Disable
-          </button>
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
@@ -121,11 +127,12 @@ function DismissButton({ preset }: { preset: LspPreset }) {
   return (
     <button
       type="button"
-      className="rounded-full p-0.5 hover:bg-foreground/10"
+      className="flex size-4 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
       onClick={() => void setLspActivation(preset.id, "dismissed")}
-      title="Dismiss (you can re-enable from Settings)"
+      title="Dismiss (re-enable from Settings)"
+      aria-label={`Dismiss ${preset.name} LSP`}
     >
-      <HugeiconsIcon icon={Cancel01Icon} size={9} strokeWidth={2.2} />
+      <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
     </button>
   );
 }
@@ -153,49 +160,50 @@ function InstallPill({ preset }: { preset: LspPreset }) {
       <span className={PILL_CLASS}>
         <PopoverTrigger asChild>
           <button type="button" className="flex items-center gap-1">
-            <HugeiconsIcon icon={SourceCodeIcon} size={11} strokeWidth={2} />
+            <HugeiconsIcon icon={SourceCodeIcon} size={12} strokeWidth={1.75} />
             <span>Install {preset.name} LSP</span>
           </button>
         </PopoverTrigger>
         <DismissButton preset={preset} />
       </span>
-      <PopoverContent
-        side="top"
-        align="start"
-        className="w-80 p-3 text-xs [&_button]:cursor-pointer"
-      >
-        <div className="mb-2 font-medium text-foreground">
-          {preset.name} language server
+      <PopoverContent side="top" align="start" className={`${POPOVER_CLASS} w-80`}>
+        <div className="space-y-1">
+          <div className="text-[13px] font-semibold text-foreground">
+            {preset.name} language server
+          </div>
+          <p className="leading-relaxed text-muted-foreground">
+            No{" "}
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+              {preset.command}
+            </code>{" "}
+            found on your PATH. Install it, then check again.
+          </p>
         </div>
-        <p className="mb-2 text-muted-foreground">
-          Terax found no{" "}
-          <code className="text-foreground">{preset.command}</code> on your
-          PATH. Install it, then check again:
-        </p>
         {install ? (
-          <div className="mb-2 flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-1.5 font-mono text-[11px]">
-            <span className="min-w-0 flex-1 truncate select-text">
+          <div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 font-mono text-[11px]">
+            <span className="min-w-0 flex-1 truncate select-text text-foreground">
               {install.command}
             </span>
             <button
               type="button"
-              className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
               onClick={copy}
-              title="Copy command"
+              title={copied ? "Copied" : "Copy command"}
+              aria-label="Copy install command"
             >
               <HugeiconsIcon
                 icon={copied ? Tick02Icon : Copy01Icon}
                 size={12}
-                strokeWidth={2}
+                strokeWidth={1.75}
               />
             </button>
           </div>
         ) : null}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between pt-0.5">
           {install ? (
             <button
               type="button"
-              className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+              className="text-[12px] text-muted-foreground underline-offset-3 hover:text-foreground hover:underline"
               onClick={() => void openUrl(install.docsUrl).catch(console.error)}
             >
               Documentation
@@ -203,14 +211,15 @@ function InstallPill({ preset }: { preset: LspPreset }) {
           ) : (
             <span />
           )}
-          <button
+          <Button
             type="button"
-            className="rounded-md bg-primary px-2 py-1 text-[11px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+            size="sm"
+            className="h-7 rounded-md px-2.5 text-[12px]"
             onClick={checkAgain}
             disabled={checking}
           >
             {checking ? "Checking..." : "Check again"}
-          </button>
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
@@ -247,34 +256,38 @@ function ActivePill({
           <span>{preset.name} LSP</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        side="top"
-        align="start"
-        className="w-64 p-3 text-xs [&_button]:cursor-pointer"
-      >
-        <div className="mb-1 font-medium text-foreground">
-          {preset.name} language server
+      <PopoverContent side="top" align="start" className={`${POPOVER_CLASS} w-64`}>
+        <div className="space-y-1">
+          <div className="text-[13px] font-semibold text-foreground">
+            {preset.name} language server
+          </div>
+          <p className="leading-relaxed text-muted-foreground">
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground">
+              {preset.command}
+            </code>{" "}
+            {starting ? "is starting" : "is running"} for this workspace.
+          </p>
         </div>
-        <p className="mb-2 text-muted-foreground">
-          <code className="text-foreground">{preset.command}</code>{" "}
-          {starting ? "is starting" : "is running"} for this workspace.
-        </p>
         <div className="flex items-center gap-1.5">
-          <button
+          <Button
             type="button"
-            className="flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 rounded-md border-border px-2.5 text-[12px]"
             onClick={() => void restartPresetSessions(preset.id)}
           >
-            <HugeiconsIcon icon={RefreshIcon} size={11} strokeWidth={1.9} />
+            <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.75} />
             Restart
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            variant="ghost"
+            size="sm"
+            className="h-7 rounded-md px-2.5 text-[12px] text-muted-foreground"
             onClick={() => void setLspActivation(preset.id, "dismissed")}
           >
             Disable
-          </button>
+          </Button>
         </div>
       </PopoverContent>
     </Popover>

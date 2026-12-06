@@ -706,7 +706,11 @@ pub fn ensure_remote_agent_with(
         return Ok(remote_path.to_string());
     }
     let local = bundled_remote_bin()
-        .ok_or_else(|| "remote agent binary not built yet (run pnpm build:remote)".to_string())?;
+        .ok_or_else(|| {
+            "Remote file access needs the Terax remote agent, which this build doesn't include. \
+             Run `pnpm build:remote`, then reconnect."
+                .to_string()
+        })?;
     super::session::upload_file(host, &local, remote_path)?;
     if let Some(cache) = session {
         cache.mark_agent_verified(&host.id);

@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Spinner } from "@/components/ui/spinner";
 import { ZapIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useState } from "react";
@@ -61,40 +62,56 @@ export function IrohPairDialog({ host, onOpenChange, onEnabled }: Props) {
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-1.75">
-            <HugeiconsIcon icon={ZapIcon} size={16} strokeWidth={1.75} />
+      <DialogContent className="gap-4 rounded-xl border border-border bg-popover p-5 shadow-lg ring-0 sm:max-w-[440px]">
+        <DialogHeader className="gap-1.5 pr-8">
+          <DialogTitle className="flex items-center gap-2 text-[15px] font-semibold leading-snug tracking-tight text-foreground">
+            <HugeiconsIcon
+              icon={ZapIcon}
+              size={16}
+              strokeWidth={1.75}
+              className="text-muted-foreground"
+            />
             Enable P2P fallback for {host.alias}?
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-[13px] leading-relaxed text-muted-foreground">
             Terax reaches this host over SSH as usual. This adds a peer-to-peer
-            fallback (via iroh) that keeps working if SSH becomes unreachable
-            while the host stays online. Verify the identity below before
-            trusting it - Terax never skips this check.
+            fallback (via iroh) if SSH becomes unreachable while the host stays
+            online. Verify the identity below before trusting it.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/60 bg-muted/40 p-2.5 font-mono text-[11px]">
+
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3 font-mono text-[12px]">
           {result === null && !error ? (
-            <span className="text-muted-foreground">
-              Arming fallback over SSH...
-            </span>
+            <div className="flex items-center gap-2 font-sans text-[12px] text-muted-foreground">
+              <Spinner className="size-3.5 text-muted-foreground" />
+              <span>Arming fallback over SSH...</span>
+            </div>
           ) : error ? (
-            <span className="text-destructive">{error}</span>
+            <span className="font-sans text-[12px] text-destructive">
+              {error}
+            </span>
           ) : result ? (
-            <div className="flex flex-col">
-              <span className="text-foreground">iroh endpoint id</span>
-              <span className="break-all text-muted-foreground">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[11px] font-medium text-foreground">
+                Iroh endpoint ID
+              </span>
+              <span className="break-all text-[11px] text-muted-foreground select-text">
                 {result.fingerprint}...
               </span>
             </div>
           ) : null}
         </div>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+
+        <DialogFooter className="gap-2 border-t border-border pt-3.5 sm:justify-end">
+          <Button
+            variant="ghost"
+            className="h-8 rounded-md px-3 text-[13px]"
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
           <Button
+            className="h-8 rounded-md px-3.5 text-[13px]"
             disabled={!result || confirming}
             onClick={() => void confirm()}
           >

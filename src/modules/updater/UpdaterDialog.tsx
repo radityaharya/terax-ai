@@ -8,6 +8,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Progress } from "@/components/ui/progress";
+import { cn } from "@/lib/utils";
+import {
+  Copy01Icon,
+  Download01Icon,
+  Tick02Icon,
+} from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useState } from "react";
 import { useUpdater } from "./useUpdater";
@@ -84,94 +91,122 @@ export function UpdaterDialog() {
           dismiss();
       }}
     >
-      <DialogContent className="sm:max-w-[440px]">
-        <DialogHeader>
-          <DialogTitle>
+      <DialogContent className="gap-4 rounded-xl border border-border bg-popover p-5 shadow-lg ring-0 sm:max-w-[440px]">
+        <DialogHeader className="gap-1.5 pr-8">
+          <DialogTitle className="flex items-center gap-2 text-[15px] font-semibold leading-snug tracking-tight text-foreground">
+            <HugeiconsIcon
+              icon={Download01Icon}
+              size={16}
+              strokeWidth={1.75}
+              className="text-muted-foreground"
+            />
             {ready
               ? "Update ready"
               : downloading
-                ? "Downloading update…"
+                ? "Downloading update..."
                 : manual
                   ? `Terax v${manual.version} is available`
                   : `Terax v${update?.version} is available`}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-[13px] leading-relaxed text-muted-foreground">
             {ready
               ? "Restart Terax to finish installing."
               : downloading
                 ? progress !== null
-                  ? `${progress.toFixed(0)}% — ${formatBytes(status.downloaded)}`
+                  ? `${progress.toFixed(0)}% · ${formatBytes(status.downloaded)}`
                   : formatBytes(status.downloaded)
                 : manual
-                  ? `You're on v${manual.currentVersion}. Pick your distro and run the command, or grab the package from GitHub.`
+                  ? `You're on v${manual.currentVersion}. Pick your distro and run the command, or download the package from GitHub.`
                   : update?.body || "A new version is ready to install."}
           </DialogDescription>
         </DialogHeader>
 
         {downloading && progress !== null && (
-          <Progress value={progress} className="mt-2" />
+          <Progress value={progress} className="h-1.5" />
         )}
         {downloading && progress === null && (
-          <Progress value={undefined} className="mt-2 animate-pulse" />
+          <Progress value={undefined} className="h-1.5 animate-pulse" />
         )}
 
         {manual && (
-          <div className="mt-2 flex flex-col gap-2">
-            <div className="flex gap-1 rounded-md bg-muted/40 p-1">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5">
               {DISTROS.map((d) => (
                 <button
                   key={d.key}
                   type="button"
                   onClick={() => setDistro(d.key)}
-                  className={`flex-1 rounded px-2 py-1 text-[11px] transition-colors ${
+                  className={cn(
+                    "h-7 flex-1 rounded-md px-2 text-[12px] font-medium transition-colors",
                     distro === d.key
-                      ? "bg-background text-foreground shadow-sm"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                 >
                   {d.label}
                 </button>
               ))}
             </div>
-            <div className="flex items-center gap-2 rounded-md border border-border/60 bg-muted/40 px-3 py-2 font-mono text-[12px]">
-              <span className="flex-1 select-all">$ {activeCommand}</span>
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-[12px]">
+              <span className="min-w-0 flex-1 truncate select-all text-foreground">
+                $ {activeCommand}
+              </span>
               <Button
                 variant="ghost"
-                size="sm"
-                className="h-7 px-2 text-[11px]"
+                size="icon"
+                className="size-7 shrink-0 rounded-md text-muted-foreground hover:bg-accent/60 hover:text-foreground"
+                aria-label="Copy install command"
+                title={copied ? "Copied" : "Copy command"}
                 onClick={() => void copyCommand()}
               >
-                {copied ? "Copied" : "Copy"}
+                <HugeiconsIcon
+                  icon={copied ? Tick02Icon : Copy01Icon}
+                  size={14}
+                  strokeWidth={1.75}
+                />
               </Button>
             </div>
           </div>
         )}
 
-        <DialogFooter>
-          {status.kind === "available" && (
-            <>
-              <Button variant="ghost" size="sm" onClick={dismiss}>
-                Later
-              </Button>
-              <Button size="sm" onClick={() => void install()}>
-                Install &amp; restart
-              </Button>
-            </>
-          )}
-          {manual && (
-            <>
-              <Button variant="ghost" size="sm" onClick={dismiss}>
-                Later
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => void openUrl(manual.releaseUrl)}
-              >
-                Download package
-              </Button>
-            </>
-          )}
-        </DialogFooter>
+        {(status.kind === "available" || manual) && (
+          <DialogFooter className="gap-2 border-t border-border pt-3.5 sm:justify-end">
+            {status.kind === "available" && (
+              <>
+                <Button
+                  variant="ghost"
+                  className="h-8 rounded-md px-3 text-[13px]"
+                  onClick={dismiss}
+                >
+                  Later
+                </Button>
+                <Button
+                  className="h-8 rounded-md px-3.5 text-[13px]"
+                  onClick={() => void install()}
+                >
+                  Install and restart
+                </Button>
+              </>
+            )}
+            {manual && (
+              <>
+                <Button
+                  variant="ghost"
+                  className="h-8 rounded-md px-3 text-[13px]"
+                  onClick={dismiss}
+                >
+                  Later
+                </Button>
+                <Button
+                  className="h-8 rounded-md px-3.5 text-[13px]"
+                  onClick={() => void openUrl(manual.releaseUrl)}
+                >
+                  Download package
+                </Button>
+              </>
+            )}
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );

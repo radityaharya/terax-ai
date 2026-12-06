@@ -35,7 +35,7 @@ export function BlockWatermark({ leafId, subscribe }: Props) {
     <div
       aria-hidden
       className={cn(
-        "pointer-events-none absolute inset-0 z-[5] flex select-none flex-col items-center justify-center gap-8",
+        "pointer-events-none absolute inset-0 z-[5] flex select-none flex-col items-center justify-center gap-6",
         "transition-[opacity,transform] duration-500 ease-out",
         state === "visible"
           ? "translate-y-0 opacity-100"
@@ -46,16 +46,16 @@ export function BlockWatermark({ leafId, subscribe }: Props) {
         src="/logo.png"
         alt=""
         draggable={false}
-        className="size-24 rounded-3xl shadow-lg shadow-black/25"
+        className="size-16 rounded-2xl border border-border/60 opacity-90 shadow-sm"
       />
-      <div className="grid grid-cols-[auto_auto] items-center gap-x-12 gap-y-3 text-[13px]">
-        <Hint label="Browse your command history" keys="↑" />
+      <div className="grid grid-cols-[auto_auto] items-center gap-x-10 gap-y-2.5 text-[12px]">
+        <Hint label="Browse command history" keys="↑" />
         <Hint label="Autocomplete paths and commands" keys="Tab" />
         <Hint
           label="Switch between Shell and AI"
           shortcut="terminal.toggleInput"
         />
-        <Hint label="Open the AI assistant" shortcut="ai.toggle" />
+        <Hint label="Open AI assistant" shortcut="ai.toggle" />
       </div>
     </div>
   );
@@ -68,7 +68,7 @@ function Hint(props: {
 }) {
   return (
     <>
-      <span className="justify-self-start text-muted-foreground/60">
+      <span className="justify-self-start text-muted-foreground/75">
         {props.label}
       </span>
       <span className="flex items-center gap-1 justify-self-end">
@@ -95,7 +95,7 @@ function ShortcutKeys({ id }: { id: Parameters<typeof useShortcutLabel>[0] }) {
 
 function Key({ children }: { children: React.ReactNode }) {
   return (
-    <kbd className="inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-md border border-border/45 bg-muted/30 px-1.5 font-sans text-[11px] font-medium text-muted-foreground/80">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border bg-muted/50 px-1.5 font-sans text-[11px] font-medium text-muted-foreground">
       {children}
     </kbd>
   );

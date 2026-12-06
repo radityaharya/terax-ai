@@ -1,16 +1,15 @@
 import type { GitStatusCode } from "./gitStatusUtils";
 
-// Soft filename tint, new-VS-Code direction: color the name, no badges.
 export function explorerGitTextClass(code: GitStatusCode): string {
   switch (code) {
     case "M":
-      return "text-amber-200/85";
+      return "text-amber-600 dark:text-amber-400";
     case "A":
     case "U":
-      return "text-[#73C991]/90";
+      return "text-emerald-600 dark:text-emerald-400";
     case "R":
-      return "text-sky-300/85";
+      return "text-sky-600 dark:text-sky-400";
     case "D":
-      return "text-rose-200/80";
+      return "text-rose-600 dark:text-rose-400";
   }
 }

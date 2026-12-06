@@ -34,19 +34,19 @@ function StatChip({
     <span
       title={title}
       className={cn(
-        "inline-flex cursor-default items-center gap-1 rounded bg-accent/60 px-1 py-px",
-        tone === "ok" && "text-emerald-500",
-        tone === "warn" && "text-amber-500",
+        "inline-flex cursor-default items-center gap-1 rounded-md bg-muted/60 px-1.5 py-0.5",
+        tone === "ok" && "text-emerald-600 dark:text-emerald-400",
+        tone === "warn" && "text-amber-600 dark:text-amber-400",
         tone === "hot" && "text-destructive",
-        tone === "muted" && "text-muted-foreground/80",
+        tone === "muted" && "text-muted-foreground",
       )}
     >
-      <span className="flex items-center gap-0.5 opacity-70">
+      <span className="flex items-center gap-0.5 opacity-75">
         {icon}
         <span className="font-medium">{label}</span>
       </span>
       <span className="font-medium tabular-nums">
-        {value || "—"}
+        {value || "-"}
         {unit ? <span className="ml-px font-normal opacity-60">{unit}</span> : null}
       </span>
     </span>
@@ -69,11 +69,11 @@ export function StatsChips({
   ) {
     return null;
   }
-  const detail = `CPU ${stats.cpuPerc || "—"} · MEM ${stats.memUsage || "—"} (${stats.memPerc || "—"}) · NET ${stats.netIO || "—"} · BLK ${stats.blockIO || "—"} · PIDs ${stats.pids || "—"}`;
+  const detail = `CPU ${stats.cpuPerc || "-"} · MEM ${stats.memUsage || "-"} (${stats.memPerc || "-"}) · NET ${stats.netIO || "-"} · BLK ${stats.blockIO || "-"} · PIDs ${stats.pids || "-"}`;
   return (
     <span
       className={cn(
-        "mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] leading-tight",
+        "mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] leading-tight",
         className,
       )}
     >

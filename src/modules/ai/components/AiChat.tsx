@@ -4,41 +4,40 @@ import {
   ConversationEmptyState,
   ConversationScrollButton,
 } from "@/components/ai-elements/conversation";
+import { MarkdownCode } from "@/components/ai-elements/markdown-code";
 import {
   Message,
   MessageContent,
   MessageResponse,
   type MessageResponseProps,
 } from "@/components/ai-elements/message";
-import { MarkdownCode } from "@/components/ai-elements/markdown-code";
-import {
-  MarkdownLink,
-  type MarkdownLinkProps,
-} from "@/modules/markdown/MarkdownLink";
 import {
   Reasoning,
   ReasoningContent,
   ReasoningTrigger,
 } from "@/components/ai-elements/reasoning";
-import { Tool } from "@/components/ai-elements/tool";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { HugeiconsIcon } from "@hugeicons/react";
+import { respondAcpPermissionBoolean } from "@/modules/acp/permissions";
+import { isAcpToolName } from "@/modules/acp/updates";
 import {
+  MarkdownLink,
+  type MarkdownLinkProps,
+} from "@/modules/markdown/MarkdownLink";
+import {
+  AlertCircleIcon,
   ArrowRight01Icon,
   CodeIcon,
   File01Icon,
   HashtagIcon,
   TerminalIcon,
 } from "@hugeicons/core-free-icons";
-import { SLASH_COMMANDS, TERAX_CMD_RE } from "../lib/slashCommands";
-import { Spinner } from "@/components/ui/spinner";
-import { useChatStore } from "../store/chatStore";
-import { sendMessage } from "../store/chatRuntime";
+import { HugeiconsIcon } from "@hugeicons/react";
 import type {
   ChatStatus,
   DynamicToolUIPart,
@@ -46,29 +45,31 @@ import type {
   UIMessage,
   UIMessagePart,
 } from "ai";
-import { respondAcpPermissionBoolean } from "@/modules/acp/permissions";
-import { isAcpToolName } from "@/modules/acp/updates";
 import { memo, useCallback, useMemo } from "react";
+import { SLASH_COMMANDS, TERAX_CMD_RE } from "../lib/slashCommands";
+import { sendMessage } from "../store/chatRuntime";
+import { useChatStore } from "../store/chatStore";
 import { AcpToolCard } from "./AcpToolCard";
 import { AiToolApproval } from "./AiToolApproval";
+import { AiToolRow } from "./AiToolRow";
 import { estimateMessageHeight } from "./messageHeightEstimate";
 
 function CommandSnippet({ name }: { name: string }) {
   const meta = SLASH_COMMANDS[name];
   if (!meta) {
     return (
-      <div className="inline-flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/40 px-2 py-1 font-mono text-[11px]">
+      <div className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 font-mono text-[11px] text-foreground">
         /{name}
       </div>
     );
   }
   return (
-    <div className="inline-flex max-w-full items-center gap-2 rounded-md border border-border/50 bg-muted/40 px-2 py-1">
+    <div className="inline-flex max-w-full items-center gap-2 rounded-md border border-border bg-card px-2 py-1">
       <HugeiconsIcon
         icon={meta.icon}
-        size={12}
+        size={13}
         strokeWidth={1.75}
-        className="shrink-0 text-foreground"
+        className="shrink-0 text-muted-foreground"
       />
       <span className="font-mono text-[11px] text-foreground">
         {meta.invocation}
@@ -89,8 +90,7 @@ type ContextChip =
 
 const SELECTION_RE =
   /<selection\s+source="(terminal|editor)">\n?([\s\S]*?)\n?<\/selection>/g;
-const FILE_RE =
-  /<file\s+name="([^"]+)"[^>]*>\n?([\s\S]*?)\n?<\/file>/g;
+const FILE_RE = /<file\s+name="([^"]+)"[^>]*>\n?([\s\S]*?)\n?<\/file>/g;
 const SNIPPET_RE = /<snippet\s+name="([^"]+)">\n?[\s\S]*?\n?<\/snippet>/g;
 
 function countLines(s: string): number {
@@ -135,12 +135,12 @@ const ContextChips = memo(function ContextChips({
       {chips.map((c, i) => (
         <span
           key={i}
-          className="inline-flex items-center gap-1 rounded-md border border-border/50 bg-card/60 px-1.5 py-0.5 text-[10.5px] text-muted-foreground"
+          className="inline-flex items-center gap-1 rounded-md border border-border bg-background/70 px-1.5 py-0.5 text-[11px] text-muted-foreground"
         >
           {chipIcon(c)}
           <span className="font-medium text-foreground">{chipLabel(c)}</span>
           {"lines" in c && c.lines > 0 ? (
-            <span className="opacity-70">· {c.lines}L</span>
+            <span className="text-muted-foreground">· {c.lines}L</span>
           ) : null}
         </span>
       ))}
@@ -153,15 +153,15 @@ function chipIcon(c: ContextChip) {
     return (
       <HugeiconsIcon
         icon={c.source === "editor" ? CodeIcon : TerminalIcon}
-        size={10}
+        size={11}
         strokeWidth={1.75}
       />
     );
   }
   if (c.kind === "file") {
-    return <HugeiconsIcon icon={File01Icon} size={10} strokeWidth={1.75} />;
+    return <HugeiconsIcon icon={File01Icon} size={11} strokeWidth={1.75} />;
   }
-  return <HugeiconsIcon icon={HashtagIcon} size={10} strokeWidth={1.75} />;
+  return <HugeiconsIcon icon={HashtagIcon} size={11} strokeWidth={1.75} />;
 }
 
 function chipLabel(c: ContextChip): string {
@@ -171,6 +171,7 @@ function chipLabel(c: ContextChip): string {
   if (c.kind === "file") return c.name;
   return `#${c.name}`;
 }
+
 type AnyPart = UIMessagePart<Record<string, never>, Record<string, never>>;
 
 type ApprovalArg = {
@@ -224,6 +225,7 @@ export function AiChatView({
           <ConversationEmptyState
             title="Ask Terax anything"
             description="Explain command output, fix errors, generate snippets, or run a task."
+            className="[&_h3]:text-[14px] [&_p]:text-[12px]"
           />
         </ConversationContent>
       </Conversation>
@@ -232,7 +234,7 @@ export function AiChatView({
 
   return (
     <Conversation>
-      <ConversationContent className="gap-5 p-3">
+      <ConversationContent className="gap-4 px-3 py-3">
         {messages.map((m, i) => (
           <RenderedMessage
             key={m.id}
@@ -249,9 +251,9 @@ export function AiChatView({
           />
         )}
         {showSpinner && (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Spinner />
-            <span className="truncate">{step ?? "Thinking…"}</span>
+          <div className="flex items-center gap-2 px-1 text-[12px] text-muted-foreground">
+            <Spinner className="size-3.5" />
+            <span className="truncate">{step ?? "Thinking..."}</span>
           </div>
         )}
         {showContinue && (
@@ -259,21 +261,32 @@ export function AiChatView({
             onContinue={() => {
               patchAgentMeta({ hitStepCap: false });
               void sendMessage(
-                "Continue from where you stopped. Don't recap — just keep going.",
+                "Continue from where you stopped. Don't recap, just keep going.",
               );
             }}
           />
         )}
         {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            <div className="font-medium">Request failed.</div>
-            <div className="mt-0.5 leading-relaxed opacity-90">
-              {error.message}
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-lg border border-destructive/25 bg-card px-3 py-2 text-[12px]"
+          >
+            <HugeiconsIcon
+              icon={AlertCircleIcon}
+              size={14}
+              strokeWidth={1.75}
+              className="mt-0.5 shrink-0 text-destructive"
+            />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="font-medium text-foreground">Request failed</div>
+              <div className="leading-relaxed text-muted-foreground break-words">
+                {error.message}
+              </div>
             </div>
             <button
               type="button"
               onClick={clearError}
-              className="mt-1 underline opacity-80 hover:opacity-100"
+              className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
             >
               Dismiss
             </button>
@@ -293,16 +306,16 @@ const CompactionNotice = memo(function CompactionNotice({
   onDismiss: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-border/40 bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-      <span className="size-1.5 shrink-0 rounded-full bg-amber-500/80" />
-      <span className="flex-1 truncate">
-        Context compacted — {droppedCount} older tool result
+    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-[12px] text-muted-foreground">
+      <span className="size-1.5 shrink-0 rounded-full bg-amber-500" />
+      <span className="min-w-0 flex-1 truncate">
+        Context compacted: {droppedCount} older tool result
         {droppedCount === 1 ? "" : "s"} elided to save tokens.
       </span>
       <button
         type="button"
         onClick={onDismiss}
-        className="text-[10.5px] underline opacity-70 hover:opacity-100"
+        className="shrink-0 rounded-md px-2 py-0.5 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
       >
         Dismiss
       </button>
@@ -316,14 +329,14 @@ const ContinueRow = memo(function ContinueRow({
   onContinue: () => void;
 }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-border/50 bg-card/60 px-2.5 py-1.5 text-[11px]">
+    <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-[12px]">
       <span className="flex-1 text-muted-foreground">
         Hit the step limit. Continue to keep going.
       </span>
       <button
         type="button"
         onClick={onContinue}
-        className="rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+        className="h-7 shrink-0 rounded-md bg-secondary px-2.5 text-[12px] font-medium text-secondary-foreground transition-colors hover:bg-accent"
       >
         Continue
       </button>
@@ -358,8 +371,6 @@ const RenderedMessage = memo(function RenderedMessage({
         },
       }
     : undefined;
-  // Index of the trailing text part — only that one is "live" mid-stream.
-  // Earlier text parts (separated by tool calls) are already finalized.
   let lastTextIdx = -1;
   for (let i = message.parts.length - 1; i >= 0; i -= 1) {
     if (message.parts[i]?.type === "text") {
@@ -367,11 +378,10 @@ const RenderedMessage = memo(function RenderedMessage({
       break;
     }
   }
-  // Hooks must run unconditionally (Rules of Hooks) even though user messages
-  // render without groups; grouping is cheap so this stays out of the way.
-  const groups = useMemo(() => buildPartGroups(message.parts as AnyPart[]), [
-    message.parts,
-  ]);
+  const groups = useMemo(
+    () => buildPartGroups(message.parts as AnyPart[]),
+    [message.parts],
+  );
 
   if (message.role === "user") {
     const rawText = message.parts
@@ -386,7 +396,7 @@ const RenderedMessage = memo(function RenderedMessage({
 
     return (
       <Message from="user" {...deferProps}>
-        <MessageContent>
+        <MessageContent className="text-[13px] leading-relaxed group-[.is-user]:rounded-lg group-[.is-user]:rounded-br-lg group-[.is-user]:bg-muted group-[.is-user]:px-3 group-[.is-user]:py-2">
           {commandName ? <CommandSnippet name={commandName} /> : null}
           {stripped.chips.length > 0 ? (
             <ContextChips chips={stripped.chips} />
@@ -403,8 +413,8 @@ const RenderedMessage = memo(function RenderedMessage({
 
   return (
     <Message from={message.role} {...deferProps}>
-      <MessageContent>
-        <div className="flex flex-col gap-3">
+      <MessageContent className="text-[13px] leading-relaxed">
+        <div className="flex flex-col gap-2">
           {groups.map((g) => {
             if (g.kind === "reads") {
               return (
@@ -520,43 +530,53 @@ const ReadGroup = memo(function ReadGroup({ parts }: { parts: AnyPart[] }) {
   }, [parts]);
   const count = paths.length || parts.length;
   const preview = paths.map(basename).join(", ");
+  const hasError = parts.some(
+    (p) => (p as { state?: string }).state === "output-error",
+  );
 
   return (
-    <Collapsible className="group/read overflow-hidden rounded-md border border-border/50 bg-card/50">
+    <Collapsible className="group/read not-prose w-full">
       <CollapsibleTrigger
         className={cn(
-          "flex w-full items-center gap-2 px-2 py-1.5 text-left text-[12px]",
-          "transition-colors hover:bg-muted/50",
+          "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left transition-colors",
+          "hover:bg-accent/60",
           "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         )}
       >
         <HugeiconsIcon
-          icon={ArrowRight01Icon}
-          size={11}
-          strokeWidth={2}
-          className={cn(
-            "shrink-0 text-muted-foreground transition-transform",
-            "group-data-[state=open]/read:rotate-90",
-          )}
-        />
-        <HugeiconsIcon
           icon={File01Icon}
-          size={13}
+          size={14}
           strokeWidth={1.75}
           className="shrink-0 text-muted-foreground"
         />
-        <span className="shrink-0 font-medium text-foreground">Read</span>
-        <span className="shrink-0 text-[11px] text-muted-foreground">
+        <span className="shrink-0 text-[13px] font-medium text-foreground">
+          Read
+        </span>
+        <span className="shrink-0 text-[12px] text-muted-foreground">
           {count} file{count === 1 ? "" : "s"}
         </span>
         {paths.length > 0 ? (
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground/80 group-data-[state=open]/read:invisible">
-            · {preview}
+          <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground group-data-[state=open]/read:invisible">
+            {preview}
           </span>
-        ) : null}
+        ) : (
+          <span className="flex-1" />
+        )}
+        <span
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            hasError ? "bg-destructive" : "bg-emerald-500/70",
+          )}
+        />
+        <HugeiconsIcon
+          icon={ArrowRight01Icon}
+          size={13}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground transition-transform group-data-[state=open]/read:rotate-90"
+        />
       </CollapsibleTrigger>
-      <CollapsibleContent className="terax-collapsible-content border-t border-border/30">
-        <ul className="flex flex-col gap-0.5 px-2 py-1.5">
+      <CollapsibleContent className="terax-collapsible-content">
+        <ul className="ml-2.5 mt-1 flex flex-col gap-0.5 border-l border-border pl-3 pb-1">
           {paths.map((path) => (
             <li
               key={path}
@@ -564,14 +584,12 @@ const ReadGroup = memo(function ReadGroup({ parts }: { parts: AnyPart[] }) {
             >
               <HugeiconsIcon
                 icon={File01Icon}
-                size={10}
+                size={12}
                 strokeWidth={1.75}
-                className="shrink-0 opacity-60"
+                className="shrink-0 text-muted-foreground"
               />
-              <span className="truncate text-foreground">
-                {basename(path)}
-              </span>
-              <span className="truncate opacity-60">{path}</span>
+              <span className="truncate text-foreground">{basename(path)}</span>
+              <span className="truncate text-muted-foreground/70">{path}</span>
             </li>
           ))}
         </ul>
@@ -596,26 +614,32 @@ const ReadRow = memo(function ReadRow({ part }: { part: AnyPart }) {
   const path = readPathFromPart(part);
   const state = (part as { state?: string }).state ?? "";
   const isError = state === "output-error";
+  const isRunning = state === "input-streaming" || state === "input-available";
+
   return (
-    <div className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[12px]">
-      <span
-        className={cn(
-          "size-1.5 shrink-0 rounded-full",
-          isError
-            ? "bg-destructive"
-            : "border border-muted-foreground/40 bg-transparent",
-        )}
-      />
+    <div className="flex h-7 items-center gap-2 rounded-md px-2">
       <HugeiconsIcon
         icon={File01Icon}
-        size={13}
+        size={14}
         strokeWidth={1.75}
         className="shrink-0 text-muted-foreground"
       />
-      <span className="shrink-0 font-medium text-foreground">Read</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground">
+      <span className="shrink-0 text-[13px] font-medium text-foreground">
+        Read
+      </span>
+      <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
         {path ?? ""}
       </span>
+      {isRunning ? (
+        <Spinner className="size-3 shrink-0 text-muted-foreground" />
+      ) : (
+        <span
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            isError ? "bg-destructive" : "bg-emerald-500/70",
+          )}
+        />
+      )}
     </div>
   );
 });
@@ -631,6 +655,7 @@ function AiMessageResponse(props: Omit<MessageResponseProps, "components">) {
   return (
     <MessageResponse
       {...props}
+      className={cn("text-[13px] leading-relaxed", props.className)}
       components={aiStreamdownComponents}
     />
   );
@@ -656,8 +681,8 @@ const RenderedPart = memo(function RenderedPart({
   if (part.type === "reasoning") {
     return (
       <Reasoning>
-        <ReasoningTrigger />
-        <ReasoningContent>
+        <ReasoningTrigger className="not-italic flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground" />
+        <ReasoningContent className="mt-1 ml-2.5 border-l border-border pl-3 text-[12px] leading-relaxed text-muted-foreground">
           {(part as unknown as { text: string }).text}
         </ReasoningContent>
       </Reasoning>
@@ -715,7 +740,7 @@ const RenderedTool = memo(function RenderedTool({
   }
 
   return (
-    <Tool
+    <AiToolRow
       toolName={toolName}
       state={part.state}
       input={part.input}

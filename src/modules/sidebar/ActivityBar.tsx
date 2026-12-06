@@ -139,10 +139,10 @@ function ActivityBarButton({
           onClick={onClick}
           className={cn(
             "relative flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md outline-none transition-colors duration-[var(--dur-base)]",
-            "focus-visible:ring-2 focus-visible:ring-primary/40",
+            "focus-visible:ring-2 focus-visible:ring-ring/40",
             active
               ? "bg-accent text-foreground"
-              : "text-muted-foreground hover:bg-accent hover:text-foreground",
+              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
           )}
         >
           {renderIcon(Boolean(active))}

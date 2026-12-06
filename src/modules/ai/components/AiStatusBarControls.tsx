@@ -1,10 +1,9 @@
-import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
 import { fmtShortcut, MOD_KEY } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { type AcpAgentConfig, useAcpAgents } from "@/modules/acp/config";
@@ -18,8 +17,8 @@ import {
 import { AgentIcon } from "@/modules/agents/lib/agentIcon";
 import {
   type CustomEndpoint,
-  endpointIdForSelection,
   type EndpointModel,
+  endpointIdForSelection,
   modelIdForSelection,
   modelSelectionKey,
 } from "@/modules/ai/config";
@@ -35,25 +34,21 @@ import {
 } from "@/modules/ai/lib/modelPrefs";
 import { useChatStore } from "@/modules/ai/store/chatStore";
 import { useHostStore } from "@/modules/hosts";
+import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { setDefaultModel } from "@/modules/settings/store";
-import { openSettingsWindow } from "@/modules/settings/openSettingsWindow";
 import { useWorkspaceEnvStore } from "@/modules/workspace";
 import {
-  AiBookIcon,
   ArrowDown01Icon,
-  Clock01Icon,
-  FavouriteIcon,
   Message01Icon,
   PlugIcon,
   Search01Icon,
   Settings01Icon,
   StarIcon,
-  TerminalIcon,
   Tick01Icon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 export function AiStatusBarControls({
   open,
@@ -68,21 +63,29 @@ export function AiStatusBarControls({
       onClick={onToggle}
       aria-pressed={open}
       className={cn(
-        "flex h-6 items-center gap-1.5 rounded-md px-2 text-xs transition-colors",
+        "flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors",
         open
           ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent hover:text-foreground",
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
       title={`${open ? "Close" : "Open"} agent (${fmtShortcut(MOD_KEY, "I")})`}
     >
-      <HugeiconsIcon icon={Message01Icon} size={13} strokeWidth={1.75} />
+      <HugeiconsIcon icon={Message01Icon} size={14} strokeWidth={1.75} />
       <span>Agent</span>
     </button>
   );
 }
 
 type Tab = "all" | "favorites" | "recent";
-const ACP_FILTER_ID = "__acp__";
+
+type FlatOption =
+  | { kind: "acp"; key: string; agent: AcpAgentConfig }
+  | {
+      kind: "model";
+      key: string;
+      endpoint: CustomEndpoint;
+      model: EndpointModel;
+    };
 
 export function ModelDropdown() {
   const selected = useChatStore((s) => s.selectedModelId);
@@ -100,14 +103,17 @@ export function ModelDropdown() {
 
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [activeEndpoint, setActiveEndpoint] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("all");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const rowRefs = useRef<Array<HTMLDivElement | null>>([]);
 
   useEffect(() => {
     if (!open) return;
     for (const ep of endpoints) {
       void loadCatalog(ep, endpointKeys[ep.id] ?? null);
     }
+    requestAnimationFrame(() => searchInputRef.current?.focus());
   }, [open, endpoints, endpointKeys, loadCatalog]);
 
   const enabledAcpAgents = useMemo(
@@ -135,17 +141,7 @@ export function ModelDropdown() {
       currentEndpoint?.name ||
       "No model selected";
 
-  const groups = useMemo(() => {
-    return endpoints.map((ep) => ({
-      endpoint: ep,
-      models: catalog[ep.id]?.models ?? [],
-    }));
-  }, [endpoints, catalog]);
-
   const filteredAcpAgents = useMemo(() => {
-    if (activeEndpoint !== null && activeEndpoint !== ACP_FILTER_ID) {
-      return [];
-    }
     const q = search.trim().toLowerCase();
     let rows = [...enabledAcpAgents];
     if (tab === "favorites") {
@@ -171,49 +167,67 @@ export function ModelDropdown() {
       );
     }
     return rows;
-  }, [
-    activeEndpoint,
-    enabledAcpAgents,
-    favoriteIds,
-    locationLabel,
-    recentIds,
-    search,
-    tab,
-  ]);
+  }, [enabledAcpAgents, favoriteIds, locationLabel, recentIds, search, tab]);
 
-  const filtered = useMemo(() => {
-    if (activeEndpoint === ACP_FILTER_ID) return [];
+  const endpointGroups = useMemo(() => {
     const q = search.trim().toLowerCase();
-    let rows = groups.flatMap((g) =>
-      g.models.map((m) => ({ endpoint: g.endpoint, model: m })),
-    );
-    if (activeEndpoint !== null) {
-      rows = rows.filter((r) => r.endpoint.id === activeEndpoint);
-    }
-    if (tab === "favorites") {
-      rows = rows.filter((r) =>
-        favoriteIds.includes(modelSelectionKey(r.endpoint.id, r.model.id)),
-      );
-    } else if (tab === "recent") {
-      const order = new Map(recentIds.map((id, i) => [id, i]));
-      rows = rows
-        .filter((r) => order.has(modelSelectionKey(r.endpoint.id, r.model.id)))
-        .sort(
-          (a, b) =>
-            (order.get(modelSelectionKey(a.endpoint.id, a.model.id)) ?? 0) -
-            (order.get(modelSelectionKey(b.endpoint.id, b.model.id)) ?? 0),
+    const recentOrder = new Map(recentIds.map((id, i) => [id, i]));
+    const out: Array<{ endpoint: CustomEndpoint; models: EndpointModel[] }> =
+      [];
+
+    for (const ep of endpoints) {
+      let models = [...(catalog[ep.id]?.models ?? [])];
+      if (tab === "favorites") {
+        models = models.filter((m) =>
+          favoriteIds.includes(modelSelectionKey(ep.id, m.id)),
         );
+      } else if (tab === "recent") {
+        models = models
+          .filter((m) => recentOrder.has(modelSelectionKey(ep.id, m.id)))
+          .sort(
+            (a, b) =>
+              (recentOrder.get(modelSelectionKey(ep.id, a.id)) ?? 0) -
+              (recentOrder.get(modelSelectionKey(ep.id, b.id)) ?? 0),
+          );
+      }
+      if (q) {
+        const epName = (ep.name || ep.baseURL).toLowerCase();
+        models = models.filter(
+          (m) =>
+            m.id.toLowerCase().includes(q) ||
+            m.label.toLowerCase().includes(q) ||
+            epName.includes(q),
+        );
+      }
+      if (models.length > 0) {
+        out.push({ endpoint: ep, models });
+      }
     }
-    if (q) {
-      rows = rows.filter(
-        (r) =>
-          r.model.id.toLowerCase().includes(q) ||
-          r.model.label.toLowerCase().includes(q) ||
-          r.endpoint.name.toLowerCase().includes(q),
-      );
+    return out;
+  }, [catalog, endpoints, favoriteIds, recentIds, search, tab]);
+
+  const flatOptions = useMemo<FlatOption[]>(() => {
+    const list: FlatOption[] = [];
+    for (const agent of filteredAcpAgents) {
+      list.push({ kind: "acp", key: acpModelId(agent.id), agent });
     }
-    return rows;
-  }, [activeEndpoint, favoriteIds, groups, recentIds, search, tab]);
+    for (const group of endpointGroups) {
+      for (const model of group.models) {
+        list.push({
+          kind: "model",
+          key: modelSelectionKey(group.endpoint.id, model.id),
+          endpoint: group.endpoint,
+          model,
+        });
+      }
+    }
+    return list;
+  }, [filteredAcpAgents, endpointGroups]);
+
+  useEffect(() => {
+    const el = rowRefs.current[activeIndex];
+    if (el) el.scrollIntoView({ block: "nearest" });
+  }, [activeIndex]);
 
   const pick = (endpoint: CustomEndpoint, model: EndpointModel) => {
     const selection = modelSelectionKey(endpoint.id, model.id);
@@ -231,125 +245,161 @@ export function ModelDropdown() {
     setOpen(false);
   };
 
+  const pickOption = (opt: FlatOption) => {
+    if (opt.kind === "acp") {
+      pickAcp(opt.agent);
+    } else {
+      pick(opt.endpoint, opt.model);
+    }
+  };
+
+  const isLoading = Object.values(loading).some(Boolean);
+  let rowCursor = -1;
+
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        setActiveIndex(0);
+        if (!next) setSearch("");
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
-          className="h-5.5 gap-1 rounded-md px-1.5 my-1 text-xs hover:bg-accent hover:text-foreground text-muted-foreground"
+          className={cn(
+            "inline-flex h-7 min-w-0 max-w-full shrink items-center gap-1 overflow-hidden rounded-md px-1.5",
+            "text-[12px] font-normal text-muted-foreground transition-colors",
+            "hover:bg-accent/60 hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          )}
           title={`Model: ${currentLabel}`}
         >
-          {currentLabel}
+          <span className="min-w-0 truncate">{currentLabel}</span>
           <HugeiconsIcon
             icon={ArrowDown01Icon}
-            size={11}
-            strokeWidth={2}
-            className="opacity-70"
+            size={12}
+            strokeWidth={1.75}
+            className="shrink-0 opacity-70"
           />
-        </Button>
-      </DropdownMenuTrigger>
+        </button>
+      </PopoverTrigger>
 
-      <DropdownMenuContent
+      <PopoverContent
+        side="top"
         align="end"
-        className="w-[28rem] p-0 overflow-hidden rounded-xl border border-border/70 shadow-xl"
+        sideOffset={6}
+        collisionPadding={8}
+        className="w-[20rem] max-w-[calc(100vw-1rem)] gap-0 overflow-hidden rounded-lg border border-border bg-popover p-0 shadow-lg ring-0"
       >
-        <div className="flex items-center gap-2.5 border-b border-border/70 px-3 py-2.5">
+        <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
           <HugeiconsIcon
             icon={Search01Icon}
-            size={16}
+            size={14}
             strokeWidth={1.75}
-            className="shrink-0 text-muted-foreground/70"
+            className="shrink-0 text-muted-foreground"
           />
           <input
+            ref={searchInputRef}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.stopPropagation()}
-            placeholder="Search models or coding agents"
-            className="w-full bg-transparent text-xs outline-none placeholder:text-muted-foreground/60"
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setActiveIndex(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIndex((i) =>
+                  Math.min(i + 1, Math.max(0, flatOptions.length - 1)),
+                );
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIndex((i) => Math.max(0, i - 1));
+              } else if (e.key === "Enter") {
+                const target = flatOptions[activeIndex];
+                if (target) {
+                  e.preventDefault();
+                  pickOption(target);
+                }
+              }
+            }}
+            placeholder="Search models or coding agents..."
+            className="w-full bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
           />
         </div>
 
-        <div className="flex items-center gap-0.5 border-b border-border/70 px-2 py-1.5">
+        <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
           <TabButton
             label="All"
-            icon={AiBookIcon}
             active={tab === "all"}
-            onClick={() => setTab("all")}
+            onClick={() => {
+              setTab("all");
+              setActiveIndex(0);
+            }}
           />
           <TabButton
             label="Favorites"
-            icon={FavouriteIcon}
             active={tab === "favorites"}
-            onClick={() => setTab("favorites")}
+            onClick={() => {
+              setTab("favorites");
+              setActiveIndex(0);
+            }}
             count={favoriteIds.length || undefined}
           />
           <TabButton
             label="Recent"
-            icon={Clock01Icon}
             active={tab === "recent"}
-            onClick={() => setTab("recent")}
+            onClick={() => {
+              setTab("recent");
+              setActiveIndex(0);
+            }}
             count={recentIds.length || undefined}
           />
         </div>
 
-        <div className="flex max-h-104 min-h-0">
-          <div className="flex w-11 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border/70 bg-muted/20 py-1.5">
-            <ProviderPill
-              icon={AiBookIcon}
-              title="All providers"
-              active={activeEndpoint === null}
-              onClick={() => setActiveEndpoint(null)}
-            />
-            {enabledAcpAgents.length > 0 ? (
-              <ProviderPill
-                icon={TerminalIcon}
-                title="Coding agents"
-                active={activeEndpoint === ACP_FILTER_ID}
-                onClick={() => setActiveEndpoint(ACP_FILTER_ID)}
-              />
-            ) : null}
-            {endpoints.map((ep) => (
-              <ProviderPill
-                key={ep.id}
-                providerId={detectProviderId(ep.baseURL)}
-                title={ep.name || ep.baseURL || "Endpoint"}
-                active={activeEndpoint === ep.id}
-                onClick={() => setActiveEndpoint(ep.id)}
-              />
-            ))}
-          </div>
-
-          <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            {endpoints.length === 0 && enabledAcpAgents.length === 0 ? (
-              <EmptyEndpointCTA />
-            ) : filteredAcpAgents.length === 0 && filtered.length === 0 ? (
-              <div className="flex items-center justify-center px-4 py-10 text-xs text-muted-foreground/70">
-                {Object.values(loading).some(Boolean)
-                  ? "Loading models..."
-                  : tab === "favorites"
-                    ? "No favorites yet. Star a model or coding agent to pin it here."
-                    : tab === "recent"
-                      ? "No recently-used models or coding agents."
-                      : "No models or coding agents match."}
-              </div>
-            ) : (
-              <>
-                {filteredAcpAgents.length > 0 ? (
-                  <div>
-                    <div className="px-3 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                      Coding agents
-                    </div>
+        <div className="max-h-80 overflow-y-auto p-1">
+          {endpoints.length === 0 && enabledAcpAgents.length === 0 ? (
+            <EmptyEndpointCTA onOpen={() => setOpen(false)} />
+          ) : flatOptions.length === 0 ? (
+            <div className="flex items-center justify-center gap-2 px-3 py-8 text-[12px] text-muted-foreground">
+              {isLoading ? (
+                <>
+                  <Spinner className="size-3.5" />
+                  <span>Loading models...</span>
+                </>
+              ) : tab === "favorites" ? (
+                "No favorites yet. Star a model or coding agent to pin it."
+              ) : tab === "recent" ? (
+                "No recently used models or coding agents."
+              ) : (
+                "No matching models or coding agents."
+              )}
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredAcpAgents.length > 0 ? (
+                <div>
+                  <div className="px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
+                    Coding agents
+                  </div>
+                  <div className="flex flex-col gap-0.5">
                     {filteredAcpAgents.map((agent) => {
+                      rowCursor += 1;
+                      const idx = rowCursor;
                       const selectionKey = acpModelId(agent.id);
                       return (
                         <AcpAgentRow
                           key={selectionKey}
+                          rowRef={(el) => {
+                            rowRefs.current[idx] = el;
+                          }}
                           agent={agent}
                           locationLabel={locationLabel}
                           selected={selectionKey === selected}
+                          highlighted={idx === activeIndex}
                           favorite={favoriteIds.includes(selectionKey)}
+                          onHover={() => setActiveIndex(idx)}
                           onPick={() => pickAcp(agent)}
                           onToggleFavorite={() =>
                             void toggleFavoriteModel(selectionKey)
@@ -358,56 +408,92 @@ export function ModelDropdown() {
                       );
                     })}
                   </div>
-                ) : null}
-                {filtered.length > 0 ? (
-                  <div>
-                    {filteredAcpAgents.length > 0 ? (
-                      <div className="mt-1 border-t border-border/50 px-3 pb-1 pt-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                        Models
-                      </div>
-                    ) : null}
-                    {filtered.map(({ endpoint, model }) => {
-                      const favoriteKey = modelSelectionKey(
+                </div>
+              ) : null}
+
+              {endpointGroups.map(({ endpoint, models }) => (
+                <div key={endpoint.id}>
+                  <div className="flex items-center gap-1.5 px-2 pb-1 pt-1 text-[11px] font-medium text-muted-foreground">
+                    <ModelLogo
+                      providerId={detectProviderId(endpoint.baseURL)}
+                      size={12}
+                    />
+                    <span className="truncate">
+                      {endpoint.name || endpoint.baseURL || "Endpoint"}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    {models.map((model) => {
+                      rowCursor += 1;
+                      const idx = rowCursor;
+                      const selectionKey = modelSelectionKey(
                         endpoint.id,
                         model.id,
                       );
                       return (
                         <ModelRow
                           key={`${endpoint.id}:${model.id}`}
+                          rowRef={(el) => {
+                            rowRefs.current[idx] = el;
+                          }}
                           model={model}
-                          endpoint={endpoint}
-                          selected={favoriteKey === selected}
-                          favorite={favoriteIds.includes(favoriteKey)}
+                          selected={selectionKey === selected}
+                          highlighted={idx === activeIndex}
+                          favorite={favoriteIds.includes(selectionKey)}
+                          onHover={() => setActiveIndex(idx)}
                           onPick={() => pick(endpoint, model)}
                           onToggleFavorite={() =>
-                            void toggleFavoriteModel(favoriteKey)
+                            void toggleFavoriteModel(selectionKey)
                           }
                         />
                       );
                     })}
                   </div>
-                ) : null}
-              </>
-            )}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </DropdownMenuContent>
-    </DropdownMenu>
+
+        {endpoints.length > 0 || enabledAcpAgents.length > 0 ? (
+          <div className="border-t border-border p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                void openSettingsWindow("models");
+              }}
+              className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+            >
+              <HugeiconsIcon
+                icon={Settings01Icon}
+                size={14}
+                strokeWidth={1.75}
+              />
+              <span>Manage providers and agents...</span>
+            </button>
+          </div>
+        ) : null}
+      </PopoverContent>
+    </Popover>
   );
 }
 
-function EmptyEndpointCTA() {
+function EmptyEndpointCTA({ onOpen }: { onOpen: () => void }) {
   return (
     <button
       type="button"
-      onClick={() => void openSettingsWindow("models")}
-      className="group mx-2 my-2 flex w-[calc(100%-1rem)] items-center gap-2 rounded-md border border-dashed border-border/70 bg-muted/20 px-3 py-2 text-left text-[11px] text-muted-foreground transition-colors hover:border-border hover:bg-accent/40 hover:text-foreground"
+      onClick={() => {
+        onOpen();
+        void openSettingsWindow("models");
+      }}
+      className="group m-1 flex w-[calc(100%-0.5rem)] items-center gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 py-2.5 text-left text-[12px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
     >
-      <HugeiconsIcon icon={Settings01Icon} size={13} strokeWidth={1.75} />
-      <span className="flex-1 truncate">
-        Add a provider or coding agent to get started.
+      <HugeiconsIcon icon={Settings01Icon} size={14} strokeWidth={1.75} />
+      <span className="min-w-0 flex-1 truncate">
+        Add a provider or coding agent
       </span>
-      <span className="shrink-0 text-[10px] underline-offset-2 group-hover:underline">
+      <span className="shrink-0 text-[11px] font-medium text-foreground">
         Open
       </span>
     </button>
@@ -416,13 +502,11 @@ function EmptyEndpointCTA() {
 
 function TabButton({
   label,
-  icon,
   active,
   count,
   onClick,
 }: {
   label: string;
-  icon: typeof AiBookIcon;
   active: boolean;
   count?: number;
   onClick: () => void;
@@ -432,16 +516,15 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] transition-colors",
+        "flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px] transition-colors",
         active
           ? "bg-accent text-foreground"
-          : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
+          : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <HugeiconsIcon icon={icon} size={12} strokeWidth={1.75} />
-      {label}
+      <span>{label}</span>
       {count != null ? (
-        <span className="rounded-full bg-muted/60 px-1.5 text-[9.5px] tabular-nums text-muted-foreground">
+        <span className="text-[11px] tabular-nums text-muted-foreground">
           {count}
         </span>
       ) : null}
@@ -449,78 +532,52 @@ function TabButton({
   );
 }
 
-function ProviderPill({
-  icon,
-  providerId,
-  title,
-  active,
-  onClick,
-}: {
-  icon?: typeof AiBookIcon;
-  providerId?: string | null;
-  title: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      title={title}
-      onClick={onClick}
-      className={cn(
-        "relative mx-auto flex size-8 items-center justify-center rounded-md transition-colors",
-        active
-          ? "bg-accent text-foreground after:absolute after:right-0 after:top-1.5 after:bottom-1.5 after:w-[2px] after:rounded-full after:bg-primary after:content-['']"
-          : "text-muted-foreground hover:bg-accent/40 hover:text-foreground",
-      )}
-    >
-      {icon ? (
-        <HugeiconsIcon icon={icon} size={16} strokeWidth={1.5} />
-      ) : (
-        <ModelLogo providerId={providerId ?? undefined} size={16} />
-      )}
-    </button>
-  );
-}
-
 function AcpAgentRow({
+  rowRef,
   agent,
   locationLabel,
   selected,
+  highlighted,
   favorite,
+  onHover,
   onPick,
   onToggleFavorite,
 }: {
+  rowRef: (el: HTMLDivElement | null) => void;
   agent: AcpAgentConfig;
   locationLabel: string;
   selected: boolean;
+  highlighted: boolean;
   favorite: boolean;
+  onHover: () => void;
   onPick: () => void;
   onToggleFavorite: () => void;
 }) {
   const displayName = agent.name.trim() || agent.command;
   const fullLabel = formatAcpAgentLabel(displayName, locationLabel);
   return (
-    <DropdownMenuItem
-      onSelect={(e) => {
-        e.preventDefault();
-        onPick();
-      }}
+    <div
+      ref={rowRef}
       className={cn(
-        "group mx-1 my-0.5 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5",
-        selected ? "bg-accent/60 text-foreground" : "text-foreground/85",
+        "group flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors",
+        selected
+          ? "bg-accent text-foreground"
+          : highlighted
+            ? "bg-accent/60 text-foreground"
+            : "text-foreground/90 hover:bg-accent/60",
       )}
     >
       <button
         type="button"
+        onMouseEnter={onHover}
         onClick={(e) => {
-          e.preventDefault();
           e.stopPropagation();
           onToggleFavorite();
         }}
         title={favorite ? "Unfavorite" : "Favorite"}
+        aria-label={favorite ? "Unfavorite" : "Favorite"}
         className={cn(
-          "shrink-0 rounded p-0.5 transition-colors",
+          "shrink-0 rounded-sm p-0.5 transition-colors",
           favorite
             ? "text-amber-500"
             : "text-muted-foreground/40 hover:text-amber-500",
@@ -528,72 +585,79 @@ function AcpAgentRow({
       >
         <HugeiconsIcon
           icon={StarIcon}
-          size={12}
+          size={13}
           strokeWidth={favorite ? 2 : 1.75}
           className={favorite ? "fill-amber-500" : ""}
         />
       </button>
 
-      <AgentIcon
-        agent={agent.preset ?? displayName}
-        size={13}
-        className="shrink-0 text-muted-foreground"
-      />
-
-      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className="truncate text-[12px] font-medium leading-none">
-          {fullLabel}
-        </span>
-      </div>
-
-      {selected ? (
-        <HugeiconsIcon
-          icon={Tick01Icon}
-          size={13}
-          strokeWidth={2}
-          className="shrink-0 text-foreground"
+      <button
+        type="button"
+        onMouseEnter={onHover}
+        onClick={onPick}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        <AgentIcon
+          agent={agent.preset ?? displayName}
+          size={14}
+          className="shrink-0 text-muted-foreground"
         />
-      ) : null}
-    </DropdownMenuItem>
+        <span className="min-w-0 flex-1 truncate text-[13px]">{fullLabel}</span>
+        {selected ? (
+          <HugeiconsIcon
+            icon={Tick01Icon}
+            size={14}
+            strokeWidth={2}
+            className="shrink-0 text-foreground"
+          />
+        ) : null}
+      </button>
+    </div>
   );
 }
 
 function ModelRow({
+  rowRef,
   model,
-  endpoint,
   selected,
+  highlighted,
   favorite,
+  onHover,
   onPick,
   onToggleFavorite,
 }: {
+  rowRef: (el: HTMLDivElement | null) => void;
   model: EndpointModel;
-  endpoint: CustomEndpoint;
   selected: boolean;
+  highlighted: boolean;
   favorite: boolean;
+  onHover: () => void;
   onPick: () => void;
   onToggleFavorite: () => void;
 }) {
   return (
-    <DropdownMenuItem
-      onSelect={(e) => {
-        e.preventDefault();
-        onPick();
-      }}
+    <div
+      ref={rowRef}
       className={cn(
-        "group mx-1 my-0.5 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5",
-        selected ? "bg-accent/60 text-foreground" : "text-foreground/85",
+        "group flex h-8 items-center gap-1.5 rounded-md px-2 transition-colors",
+        selected
+          ? "bg-accent text-foreground"
+          : highlighted
+            ? "bg-accent/60 text-foreground"
+            : "text-foreground/90 hover:bg-accent/60",
       )}
     >
       <button
         type="button"
+        onMouseEnter={onHover}
         onClick={(e) => {
-          e.preventDefault();
           e.stopPropagation();
           onToggleFavorite();
         }}
         title={favorite ? "Unfavorite" : "Favorite"}
+        aria-label={favorite ? "Unfavorite" : "Favorite"}
         className={cn(
-          "shrink-0 rounded p-0.5 transition-colors",
+          "shrink-0 rounded-sm p-0.5 transition-colors",
           favorite
             ? "text-amber-500"
             : "text-muted-foreground/40 hover:text-amber-500",
@@ -601,46 +665,43 @@ function ModelRow({
       >
         <HugeiconsIcon
           icon={StarIcon}
-          size={12}
+          size={13}
           strokeWidth={favorite ? 2 : 1.75}
           className={favorite ? "fill-amber-500" : ""}
         />
       </button>
 
-      <ModelLogo lab={model.lab} />
-
-      <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className="shrink-0 text-[12px] font-medium leading-none">
-          {model.id}
-        </span>
-        <span className="truncate text-[10.5px] leading-none text-muted-foreground">
-          {endpoint.name || endpoint.baseURL}
-          {model.contextLimit
-            ? ` · ${Math.round(model.contextLimit / 1000)}k ctx`
-            : ""}
-          {model.reasoning ? " · reasoning" : ""}
-          {model.vision ? " · vision" : ""}
-        </span>
-      </div>
-
-      {model.pricing ? <PricingBadge model={model} /> : null}
-
-      {selected ? (
-        <HugeiconsIcon
-          icon={Tick01Icon}
-          size={13}
-          strokeWidth={2}
-          className="shrink-0 text-foreground"
-        />
-      ) : null}
-    </DropdownMenuItem>
+      <button
+        type="button"
+        onMouseEnter={onHover}
+        onClick={onPick}
+        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+      >
+        <ModelLogo lab={model.lab} size={14} />
+        <span className="min-w-0 flex-1 truncate text-[13px]">{model.id}</span>
+        {model.contextLimit ? (
+          <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+            {Math.round(model.contextLimit / 1000)}k
+          </span>
+        ) : null}
+        {model.pricing ? <PricingBadge model={model} /> : null}
+        {selected ? (
+          <HugeiconsIcon
+            icon={Tick01Icon}
+            size={14}
+            strokeWidth={2}
+            className="shrink-0 text-foreground"
+          />
+        ) : null}
+      </button>
+    </div>
   );
 }
 
 function ModelLogo({
   lab,
   providerId,
-  size = 13,
+  size = 14,
 }: {
   lab?: string | null;
   providerId?: string | null;
@@ -653,13 +714,11 @@ function ModelLogo({
         icon={PlugIcon}
         size={size}
         strokeWidth={1.5}
-        className="shrink-0 text-muted-foreground/70"
+        className="shrink-0 text-muted-foreground"
       />
     );
   }
-  // models.dev logos are single-path `fill="currentColor"` SVGs. Loaded as an
-  // <img> they resolve to black (invisible on dark themes), so mask them and
-  // paint with currentColor instead.
+  // Mask single-path SVGs so they inherit currentColor on both themes.
   return (
     <span
       aria-hidden
@@ -685,7 +744,7 @@ function PricingBadge({ model }: { model: EndpointModel }) {
   if (!p) return null;
   return (
     <span
-      className="ml-auto shrink-0 tabular-nums text-[10px] text-muted-foreground/80"
+      className="shrink-0 tabular-nums text-[11px] text-muted-foreground"
       title={`$${p.input}/M in · $${p.output}/M out`}
     >
       ${formatPrice(p.input)}/${formatPrice(p.output)}

@@ -1,4 +1,5 @@
 import { isExternalUrl, openExternalUrl } from "@/lib/external-link";
+import { cn } from "@/lib/utils";
 import type { ComponentProps, MouseEventHandler } from "react";
 
 export type MarkdownLinkProps = ComponentProps<"a"> & {
@@ -8,6 +9,7 @@ export type MarkdownLinkProps = ComponentProps<"a"> & {
 
 export function MarkdownLink({
   children,
+  className,
   href,
   node: _node,
   onClick,
@@ -29,6 +31,10 @@ export function MarkdownLink({
       onClick={handleClick}
       rel="noreferrer"
       target="_blank"
+      className={cn(
+        "text-foreground underline decoration-muted-foreground/50 underline-offset-3 transition-colors hover:decoration-foreground",
+        className,
+      )}
     >
       {children}
     </a>

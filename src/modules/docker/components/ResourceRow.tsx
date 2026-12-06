@@ -1,3 +1,4 @@
+import { PanelIconButton } from "@/components/panel";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 
@@ -8,26 +9,21 @@ export type ResourceRowAction = {
   label: string;
   icon: ReactNode;
   onClick: () => void;
-  /** Destructive styling (remove/kill). */
   danger?: boolean;
   disabled?: boolean;
 };
 
 const TONE_DOT: Record<RowTone, string> = {
   ok: "bg-emerald-500",
-  warn: "bg-amber-400",
+  warn: "bg-amber-500",
   hot: "bg-destructive",
   idle: "bg-muted-foreground/40",
   muted: "bg-muted-foreground/40",
 };
 
 /**
- * One resource in a list: a status dot, a title with an optional subtitle
- * and footer (stats, chips), and a set of hover-revealed actions.
- *
- * Shared by container rows, compose service rows, and swarm service rows so
- * every Docker resource reads and behaves identically. The actions are pure
- * presentation — callers own the lifecycle call and any confirmation.
+ * Shared Docker resource row: status dot, 13px title, 12px muted subtitle,
+ * optional footer, and hover-revealed ghost icon actions.
  */
 export function ResourceRow({
   tone = "muted",
@@ -41,7 +37,6 @@ export function ResourceRow({
   className,
 }: {
   tone?: RowTone;
-  /** aria-label / title for the status dot (e.g. "running"). */
   toneLabel?: string;
   title: ReactNode;
   subtitle?: ReactNode;
@@ -57,9 +52,8 @@ export function ResourceRow({
       className={cn(
         "group relative flex items-start gap-2 rounded-md px-2 py-1.5 outline-none transition-colors",
         interactive &&
-          "cursor-pointer hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-primary/40",
-        !interactive && "hover:bg-accent/50",
-        active && "bg-accent",
+          "cursor-pointer focus-visible:ring-2 focus-visible:ring-ring/40",
+        active ? "bg-accent" : "hover:bg-accent/60",
         className,
       )}
     >
@@ -67,14 +61,14 @@ export function ResourceRow({
         role="img"
         aria-label={toneLabel}
         title={toneLabel}
-        className={cn("mt-1 size-2 shrink-0 rounded-full", TONE_DOT[tone])}
+        className={cn("mt-1.5 size-2 shrink-0 rounded-full", TONE_DOT[tone])}
       />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] font-medium leading-tight text-foreground">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] font-medium leading-tight text-foreground">
           {title}
         </span>
         {subtitle ? (
-          <span className="mt-0.5 block min-w-0 truncate text-[10px] leading-tight text-muted-foreground/60">
+          <span className="block min-w-0 truncate text-xs leading-tight text-muted-foreground">
             {subtitle}
           </span>
         ) : null}
@@ -83,7 +77,17 @@ export function ResourceRow({
       {actions.length > 0 ? (
         <span className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
           {actions.map((a) => (
-            <ResourceRowButton key={a.key} action={a} />
+            <PanelIconButton
+              key={a.key}
+              size="row"
+              label={a.label}
+              disabled={a.disabled}
+              danger={a.danger}
+              stopPropagation
+              onClick={a.onClick}
+            >
+              {a.icon}
+            </PanelIconButton>
           ))}
         </span>
       ) : null}
@@ -106,27 +110,5 @@ export function ResourceRow({
     >
       {row}
     </div>
-  );
-}
-
-function ResourceRowButton({ action }: { action: ResourceRowAction }) {
-  return (
-    <button
-      type="button"
-      aria-label={action.label}
-      title={action.label}
-      disabled={action.disabled}
-      onClick={(e) => {
-        e.stopPropagation();
-        action.onClick();
-      }}
-      className={cn(
-        "flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground",
-        action.danger && "hover:text-destructive",
-        action.disabled && "pointer-events-none opacity-40",
-      )}
-    >
-      {action.icon}
-    </button>
   );
 }

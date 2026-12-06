@@ -154,14 +154,14 @@ export function StackCard({ hostId, stack, onOpenServiceLogs, drift }: Props) {
   };
 
   return (
-    <div className="rounded-md border border-border/40 px-2 py-1.5">
+    <div className="rounded-lg border border-border p-2">
       <ResourceRow
         tone={allHealthy ? "ok" : "hot"}
         toneLabel={allHealthy ? "healthy" : "degraded"}
         title={
           <>
             <span className="min-w-0 truncate">{name}</span>
-            <span className="ml-auto shrink-0 pl-2 text-[10px] font-normal tabular-nums text-muted-foreground/70">
+            <span className="ml-auto shrink-0 pl-2 text-[11px] font-normal tabular-nums text-muted-foreground">
               {tasks === null
                 ? `${servicesCount} svc`
                 : `${healthy}/${taskTotal} tasks`}
@@ -218,13 +218,13 @@ export function StackCard({ hostId, stack, onOpenServiceLogs, drift }: Props) {
         ]}
       />
       {expanded ? (
-        <div className="mt-1 flex flex-col gap-1 border-t border-border/40 pt-1">
+        <div className="mt-1.5 flex flex-col gap-1 border-t border-border pt-1.5">
           {tasks === null ? (
-            <div className="px-1 py-1 text-[10px] text-muted-foreground/70">
-              Loading tasks…
+            <div className="px-1 py-1 text-xs text-muted-foreground">
+              Loading tasks...
             </div>
           ) : taskTotal === 0 ? (
-            <div className="px-1 py-1 text-[10px] text-muted-foreground/70">
+            <div className="px-1 py-1 text-xs text-muted-foreground">
               No tasks for this stack.
             </div>
           ) : (
@@ -379,7 +379,7 @@ function StackServiceGroups({
                   )}
                 />
                 <span className="min-w-0 flex-1 truncate">
-                  {String(t.CurrentState ?? "—")}
+                  {String(t.CurrentState ?? "-")}
                   {t.Error ? ` · ${t.Error}` : ""}
                 </span>
                 {t.Node ? (

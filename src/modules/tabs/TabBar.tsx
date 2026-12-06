@@ -57,7 +57,7 @@ import { useShallow } from "zustand/react/shallow";
 import { selectTabAgentStatus } from "./lib/tabAgentStatus";
 import { labelFor } from "./lib/tabLabel";
 import type { EditorTab, Tab, TerminalTab } from "./lib/useTabs";
-import { hostChipStyle, resolveHostColor } from "@/modules/hosts/lib/hostColor";
+import { resolveHostColor } from "@/modules/hosts/lib/hostColor";
 import type { SshHost } from "@/modules/hosts/lib/types";
 import { NewTabMenu } from "./NewTabMenu";
 
@@ -722,19 +722,18 @@ function TabHostChip({ hostId }: { hostId: string }) {
       cancelled = true;
     };
   }, [hostId]);
-  // Neutral until the host resolves, then the host's own accent — so a mixed
-  // tab strip groups by host in one glance.
+  // A small accent dot carries the host colour; the alias stays quiet text.
   return (
     <span
       title={snapshot ? `${snapshot.alias} (${hostId})` : hostId}
-      style={
-        snapshot
-          ? hostChipStyle(snapshot.color)
-          : { color: "var(--muted-foreground)" }
-      }
-      className="max-w-24 shrink-0 truncate rounded border px-1 py-px text-[10px] font-medium leading-tight"
+      className="flex max-w-28 shrink-0 items-center gap-1.5 text-[11px] leading-none text-muted-foreground"
     >
-      {snapshot?.alias ?? hostId.slice(0, 8)}
+      <span
+        aria-hidden
+        className="size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
+        style={snapshot ? { backgroundColor: snapshot.color } : undefined}
+      />
+      <span className="truncate">{snapshot?.alias ?? hostId.slice(0, 8)}</span>
     </span>
   );
 }

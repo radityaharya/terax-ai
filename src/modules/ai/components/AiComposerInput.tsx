@@ -6,9 +6,8 @@ import { useComposer } from "../lib/composer";
 import { SLASH_COMMANDS } from "../lib/slashCommands";
 import { useChatStore } from "../store/chatStore";
 import { useSnippetsStore } from "../store/snippetsStore";
-import { AgentSwitcher } from "./AgentSwitcher";
 import { FilePickerContent } from "./FilePicker";
-import { SnippetPickerContent, type PickerItem } from "./SnippetPicker";
+import { type PickerItem, SnippetPickerContent } from "./SnippetPicker";
 
 type SnippetTrigger = {
   start: number;
@@ -100,7 +99,8 @@ export function AiComposerInput() {
     const q = trigger.query;
     const cmdItems: PickerItem[] = Object.values(SLASH_COMMANDS)
       .filter(
-        (c) => !q || c.name.includes(q) || c.label.toLowerCase().includes(q),
+        (cmd) =>
+          !q || cmd.name.includes(q) || cmd.label.toLowerCase().includes(q),
       )
       .map((command) => ({ kind: "command", command }));
     if (trigger.char === "/") return cmdItems;
@@ -197,7 +197,7 @@ export function AiComposerInput() {
   return (
     <Popover open={pickerOpen}>
       <PopoverAnchor asChild>
-        <div className="flex items-start gap-2">
+        <div className="w-full">
           <textarea
             ref={c.textareaRef}
             value={c.value}
@@ -245,14 +245,13 @@ export function AiComposerInput() {
                 c.submit();
               }
             }}
-            placeholder="Ask Terax anything   -   # for snippets and commands, @ for files"
-            rows={1}
+            placeholder="Ask anything - @ files, # snippets"
+            rows={2}
             className={cn(
-              "max-h-40 flex-1 resize-none bg-transparent text-[13px] leading-relaxed outline-none",
-              "placeholder:text-muted-foreground/60",
+              "min-h-[40px] max-h-40 w-full resize-none bg-transparent px-1 py-0.5 text-[13px] leading-[1.45] text-foreground outline-none",
+              "placeholder:text-muted-foreground/70",
             )}
           />
-          <AgentSwitcher />
         </div>
       </PopoverAnchor>
       {fileTrigger ? (

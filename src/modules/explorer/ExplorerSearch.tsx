@@ -1,4 +1,4 @@
-import { Input } from "@/components/ui/input";
+import { PanelEmpty, PanelLoading } from "@/components/panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   ContextMenu,
@@ -182,68 +182,78 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(function E
   return (
     <div className={cn("flex flex-col", active && "min-h-0 flex-1")}>
       {open ? (
-        <div className="relative shrink-0 px-2 py-1.5 animate-in fade-in-0 slide-in-from-top-3 duration-200 ease-out">
-          <HugeiconsIcon
-            icon={Search01Icon}
-            size={13}
-            strokeWidth={2}
-            className="absolute top-1/2 left-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                onRequestClose();
-                return;
-              }
-              if (results.length > 0) {
-                if (e.key === "ArrowDown") {
+        <div className="shrink-0 px-3 pt-2 pb-1.5">
+          <div className="relative">
+            <HugeiconsIcon
+              icon={Search01Icon}
+              size={14}
+              strokeWidth={1.75}
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              ref={inputRef}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
                   e.preventDefault();
-                  lastKeyboardNavAt.current = Date.now();
-                  setSelectedIndex((prev) => (prev + 1) % results.length);
-                } else if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  lastKeyboardNavAt.current = Date.now();
-                  setSelectedIndex(
-                    (prev) => (prev - 1 + results.length) % results.length,
-                  );
-                } else if (e.key === "Enter") {
-                  e.preventDefault();
-                  handleSelect(results[selectedIndex]);
+                  e.stopPropagation();
+                  onRequestClose();
+                  return;
                 }
-              }
-            }}
-            placeholder="Search files…"
-            className="h-7 pr-7 pl-6.5 text-xs"
-          />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="absolute top-1/2 right-3.5 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-              aria-label="Clear search"
-            >
-              <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
-            </button>
-          ) : null}
+                if (results.length > 0) {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    lastKeyboardNavAt.current = Date.now();
+                    setSelectedIndex((prev) => (prev + 1) % results.length);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    lastKeyboardNavAt.current = Date.now();
+                    setSelectedIndex(
+                      (prev) => (prev - 1 + results.length) % results.length,
+                    );
+                  } else if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleSelect(results[selectedIndex]);
+                  }
+                }
+              }}
+              placeholder="Search files..."
+              aria-label="Search files"
+              spellCheck={false}
+              className="h-8 w-full rounded-md border border-transparent bg-muted/50 pr-7 pl-8 text-[13px] outline-none transition-colors placeholder:text-muted-foreground focus:border-ring/40 focus:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring/20"
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={2} />
+              </button>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
       {active ? (
         <ScrollArea className="min-h-0 flex-1">
-          <div className="py-1" ref={scrollRef}>
+          <div className="px-2 py-1" ref={scrollRef}>
             {searching && results.length === 0 ? (
-              <div className="px-3 py-2 text-[11px] text-muted-foreground">
-                Searching…
-              </div>
+              <PanelLoading label="Searching..." className="py-8" />
             ) : results.length === 0 ? (
-              <div className="px-3 py-2 text-[11px] text-muted-foreground">
-                No matches
-              </div>
+              <PanelEmpty
+                icon={
+                  <HugeiconsIcon
+                    icon={Search01Icon}
+                    size={16}
+                    strokeWidth={1.75}
+                  />
+                }
+                title="No matches"
+                description={`No files match "${query.trim()}".`}
+              />
             ) : (
               results.map((hit, index) => {
                 const isSelected = index === selectedIndex;
@@ -260,26 +270,28 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(function E
                           }
                         }}
                         className={cn(
-                          "flex w-full items-center gap-1.5 px-2 py-1 text-left text-xs transition-colors",
-                          isSelected ? "bg-accent text-foreground" : "hover:bg-accent/50 text-foreground/80"
+                          "flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors",
+                          isSelected
+                            ? "bg-accent text-foreground"
+                            : "text-foreground/90 hover:bg-accent/60",
                         )}
                         title={hit.path}
                       >
                         {!hit.is_dir ? (
                           <FileIcon
                             name={hit.name}
-                            className="size-3.5 shrink-0"
+                            className="size-4 shrink-0"
                           />
                         ) : (
                           <HugeiconsIcon
                             icon={Folder01Icon}
-                            size={13}
+                            size={15}
                             strokeWidth={1.75}
                             className="shrink-0 text-muted-foreground"
                           />
                         )}
                         <span className="truncate">{hit.name}</span>
-                        <span className="ml-auto truncate text-[10px] text-muted-foreground">
+                        <span className="ml-auto truncate text-[11px] text-muted-foreground">
                           {hit.rel}
                         </span>
                       </button>
@@ -343,8 +355,8 @@ export const ExplorerSearch = forwardRef<ExplorerSearchHandle, Props>(function E
               })
             )}
             {truncated && results.length > 0 ? (
-              <div className="px-3 py-1.5 text-[10px] text-muted-foreground">
-                Showing partial results — refine your query.
+              <div className="px-2 py-1.5 text-[11px] text-muted-foreground">
+                Showing partial results. Refine your query.
               </div>
             ) : null}
           </div>

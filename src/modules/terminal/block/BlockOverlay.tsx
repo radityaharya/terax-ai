@@ -277,7 +277,7 @@ function BlockMenu({ block, all, onSearch }: ChromeProps) {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="min-w-44"
+        className="min-w-44 rounded-lg border border-border bg-popover p-1 shadow-lg ring-0"
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           all.onRestoreFocus();
@@ -341,9 +341,14 @@ function MenuItem({
     <DropdownMenuItem
       disabled={disabled}
       onSelect={onClick}
-      className="gap-2 text-xs"
+      className="h-7 gap-2 rounded-md px-2 text-[12px] font-normal"
     >
-      <HugeiconsIcon icon={icon} size={13} strokeWidth={1.75} />
+      <HugeiconsIcon
+        icon={icon}
+        size={14}
+        strokeWidth={1.75}
+        className="text-muted-foreground"
+      />
       {label}
     </DropdownMenuItem>
   );
@@ -410,7 +415,12 @@ function SearchBar({
 
   return (
     <div className="bt-search pointer-events-auto">
-      <HugeiconsIcon icon={Search01Icon} size={12} strokeWidth={1.75} />
+      <HugeiconsIcon
+        icon={Search01Icon}
+        size={13}
+        strokeWidth={1.75}
+        className="ml-1 shrink-0 text-muted-foreground"
+      />
       <input
         ref={inputRef}
         className="bt-search-input"

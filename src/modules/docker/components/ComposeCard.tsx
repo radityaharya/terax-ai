@@ -1,3 +1,4 @@
+import { PanelIconButton, PanelNotice } from "@/components/panel";
 import { cn } from "@/lib/utils";
 import {
   ArrowDown01Icon,
@@ -139,25 +140,25 @@ export function ComposeCard({
   }).length;
 
   return (
-    <div className="rounded-md border border-border/40 px-2 py-1.5">
+    <div className="rounded-lg border border-border p-2.5">
       <div className="flex items-center gap-1.5">
-        <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-foreground">
+        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">
           {project.name}
         </span>
         {profiles.length > 0 ? (
           <span
-            className="shrink-0 rounded bg-accent/60 px-1 py-px text-[10px] tabular-nums text-muted-foreground"
+            className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground"
             title={`Declared profiles: ${profiles.join(", ")}`}
           >
             {activeProfiles.length}/{profiles.length} profiles
           </span>
         ) : null}
-        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
           {runningCount}/{project.containers.length} up
         </span>
         {project.loading ? (
-          <span className="shrink-0 text-[10px] text-muted-foreground/70">
-            working…
+          <span className="shrink-0 text-[11px] text-muted-foreground">
+            working...
           </span>
         ) : null}
       </div>
@@ -168,23 +169,20 @@ export function ComposeCard({
         onClick={() => allFiles.length > 1 && setFilesOpen((v) => !v)}
         title={allFiles.join("\n")}
         className={cn(
-          "mt-0.5 flex max-w-full items-center gap-1 text-left text-[10px] text-muted-foreground/60",
-          allFiles.length > 1 && "hover:text-foreground",
+          "mt-0.5 flex max-w-full items-center gap-1 text-left text-[11px] text-muted-foreground",
+          allFiles.length > 1 && "cursor-pointer hover:text-foreground",
         )}
       >
         <span className="truncate">
           {selectedFiles.length > 1
             ? `${selectedFiles.length} files`
-            : (selectedFiles[0] ?? "—").split("/").pop()}
+            : (selectedFiles[0] ?? "-").split("/").pop()}
           {allFiles.length > 1 ? ` of ${allFiles.length}` : ""}
         </span>
       </button>
 
-      {/* Multi-file picker: a folder can hold several compose files
-          (compose.yml + override, or independent stacks under one project
-          dir). Each toggles whether it is passed as `-f`. */}
       {filesOpen && allFiles.length > 1 ? (
-        <div className="mt-1 flex flex-col gap-0.5 rounded bg-accent/40 p-1">
+        <div className="mt-1.5 flex flex-col gap-0.5 rounded-md bg-muted/50 p-1">
           {allFiles.map((f) => {
             const name = f.split("/").pop() ?? f;
             const on = selectedFiles.includes(f);
@@ -196,14 +194,18 @@ export function ComposeCard({
                 title={f}
                 aria-pressed={on}
                 className={cn(
-                  "flex items-center gap-1 rounded px-1 py-0.5 text-left font-mono text-[10px]",
-                  on ? "text-foreground" : "text-muted-foreground/50 hover:text-foreground",
+                  "flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-left font-mono text-[11px]",
+                  on
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
                 <span
                   className={cn(
-                    "size-2 shrink-0 rounded-[3px] border",
-                    on ? "border-primary bg-primary" : "border-muted-foreground/40",
+                    "size-2 shrink-0 rounded-sm border",
+                    on
+                      ? "border-primary bg-primary"
+                      : "border-muted-foreground/40",
                   )}
                 />
                 <span className="truncate">{name}</span>
@@ -214,20 +216,16 @@ export function ComposeCard({
       ) : null}
 
       {project.error ? (
-        <div className="mt-0.5 break-words text-[10px] text-destructive">
-          {project.error}
-        </div>
+        <PanelNotice tone="error" message={project.error} className="mt-1.5" />
       ) : null}
 
-      {/* Profile opt-in: profile-gated services are off unless selected.
-          Only offered once the file is known to declare profiles. */}
       {profiles.length > 0 ? (
-        <div className="mt-1 flex flex-wrap items-center gap-1">
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
           <HugeiconsIcon
             icon={Tag02Icon}
-            size={11}
+            size={12}
             strokeWidth={1.75}
-            className="shrink-0 text-muted-foreground/60"
+            className="shrink-0 text-muted-foreground"
           />
           {profiles.map((p) => {
             const on = activeProfiles.includes(p);
@@ -239,10 +237,10 @@ export function ComposeCard({
                 aria-pressed={on}
                 title={on ? `Disable profile ${p}` : `Enable profile ${p}`}
                 className={cn(
-                  "rounded px-1.5 py-px text-[10px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-primary/40",
+                  "cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/40",
                   on
-                    ? "bg-primary/15 text-primary"
-                    : "bg-accent/50 text-muted-foreground hover:text-foreground",
+                    ? "bg-accent text-foreground"
+                    : "bg-muted/50 text-muted-foreground hover:text-foreground",
                 )}
               >
                 {p}
@@ -252,16 +250,15 @@ export function ComposeCard({
         </div>
       ) : null}
 
-      {/* Per-service rows: same lifecycle as the containers list. */}
       {project.containers.length > 0 ? (
-        <div className="mt-1 flex flex-col gap-0.5">
+        <div className="mt-1.5 flex flex-col gap-0.5">
           {project.containers.map((id) => {
             const c = containersById[id];
             if (!c) {
               return (
                 <div
                   key={id}
-                  className="px-2 py-1 font-mono text-[10px] text-muted-foreground/50"
+                  className="px-2 py-1 font-mono text-[11px] text-muted-foreground"
                 >
                   {id.slice(0, 12)}
                 </div>
@@ -280,72 +277,49 @@ export function ComposeCard({
           })}
         </div>
       ) : (
-        <div className="mt-1 px-1 text-[10px] text-muted-foreground/50">
+        <div className="mt-1.5 px-1 text-xs text-muted-foreground">
           No running services.
         </div>
       )}
 
-      <div className="mt-1.5 flex items-center gap-0.5">
-        <CardButton
+      <div className="mt-2 flex items-center gap-0.5 border-t border-border pt-1.5">
+        <PanelIconButton
+          size="row"
           label={`Start ${project.name}`}
           disabled={selectedFiles.length === 0}
+          stopPropagation
           onClick={() => void run("up")}
         >
           <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.75} />
-        </CardButton>
-        <CardButton
+        </PanelIconButton>
+        <PanelIconButton
+          size="row"
           label={`Restart ${project.name}`}
           disabled={selectedFiles.length === 0}
+          stopPropagation
           onClick={() => void run("restart")}
         >
           <HugeiconsIcon icon={Refresh01Icon} size={13} strokeWidth={1.75} />
-        </CardButton>
-        <CardButton
+        </PanelIconButton>
+        <PanelIconButton
+          size="row"
           label={`Pull ${project.name}`}
           disabled={selectedFiles.length === 0}
+          stopPropagation
           onClick={() => void run("pull")}
         >
           <HugeiconsIcon icon={ArrowDown01Icon} size={13} strokeWidth={1.75} />
-        </CardButton>
-        <CardButton
+        </PanelIconButton>
+        <PanelIconButton
+          size="row"
           label={`Stop ${project.name}`}
           disabled={selectedFiles.length === 0}
+          stopPropagation
           onClick={() => void run("down", { volumes: false })}
         >
           <HugeiconsIcon icon={StopIcon} size={13} strokeWidth={1.75} />
-        </CardButton>
+        </PanelIconButton>
       </div>
     </div>
-  );
-}
-
-function CardButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={(e) => {
-        e.stopPropagation();
-        onClick();
-      }}
-      className={cn(
-        "flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground",
-        disabled && "opacity-40",
-      )}
-    >
-      {children}
-    </button>
   );
 }

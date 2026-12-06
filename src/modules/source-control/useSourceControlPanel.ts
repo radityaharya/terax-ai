@@ -38,7 +38,7 @@ type DiffSelection = {
   mode: DiffMode;
 };
 
-type SourceControlEntry = {
+export type SourceControlEntry = {
   key: string;
   path: string;
   mode: DiffMode;

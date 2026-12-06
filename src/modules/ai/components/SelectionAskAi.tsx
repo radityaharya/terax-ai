@@ -12,7 +12,7 @@ export type SelectionAskAiProps = {
   onDismiss: () => void;
 };
 
-const W = 130;
+const W = 134;
 const OFFSET = 32;
 
 export function SelectionAskAi({
@@ -57,13 +57,13 @@ export function SelectionAskAi({
           e.stopPropagation();
           onAsk();
         }}
-        className="flex h-7 w-full items-center justify-between gap-1.5 rounded-md border border-border/60 bg-card px-2 text-xs shadow-lg hover:border-border hover:bg-accent"
+        className="flex h-7 w-full items-center justify-between gap-1.5 rounded-lg border border-border bg-popover px-2 text-[12px] text-popover-foreground shadow-lg transition-colors hover:bg-accent"
       >
         <span className="min-w-0 flex-1 truncate whitespace-nowrap">
           Ask Terax
         </span>
         <KbdGroup>
-          <Kbd className="h-4 min-w-4 px-1 text-[10px]">{shortcut}</Kbd>
+          <Kbd className="h-4 min-w-4 px-1 text-[11px]">{shortcut}</Kbd>
         </KbdGroup>
       </button>
     </div>

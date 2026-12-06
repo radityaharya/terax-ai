@@ -12,12 +12,11 @@ type ChipTone =
   | "amber"
   | "primary";
 
-// All tones render monochrome (color next to the terminal reads as noise);
-// the tone prop stays so call sites keep their semantics.
+// All tones render monochrome; the tone prop stays so call sites keep semantics.
 type Tone = { box: string; icon: string };
 
-const BOX = "border-border/40 bg-foreground/[0.03] text-foreground/75";
-const TONE: Tone = { box: BOX, icon: "text-foreground/60" };
+const BOX = "border-border bg-muted/60 text-foreground/85";
+const TONE: Tone = { box: BOX, icon: "text-muted-foreground" };
 
 const TONES: Record<ChipTone, Tone> = {
   neutral: TONE,
@@ -55,7 +54,7 @@ export function Chip({
     <div
       title={title}
       className={cn(
-        "group inline-flex h-[22px] items-center gap-1.5 rounded-md border text-[11px] leading-none",
+        "group inline-flex h-6 items-center gap-1.5 rounded-md border text-[11px] leading-none",
         children ? "px-2" : "px-1.5",
         "animate-in fade-in-0 zoom-in-95 duration-150",
         !onRemove && "pointer-events-none select-none",
@@ -66,12 +65,12 @@ export function Chip({
         (icon && (
           <HugeiconsIcon
             icon={icon}
-            size={11}
+            size={12}
             strokeWidth={1.75}
             className={cn("shrink-0", TONES[tone].icon)}
           />
         ))}
-      {label && <span className="opacity-55">{label}</span>}
+      {label && <span className="text-muted-foreground">{label}</span>}
       {children != null && (
         <span className="max-w-[12rem] truncate font-medium">{children}</span>
       )}
@@ -80,9 +79,9 @@ export function Chip({
           type="button"
           onClick={onRemove}
           aria-label={removeLabel}
-          className="-mr-0.5 ml-0.5 grid size-3.5 shrink-0 place-items-center rounded-sm opacity-0 transition-opacity hover:!opacity-100 group-hover:opacity-60"
+          className="-mr-0.5 ml-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-muted-foreground opacity-70 transition-opacity hover:bg-accent hover:text-foreground hover:opacity-100"
         >
-          <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+          <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={2} />
         </button>
       )}
     </div>

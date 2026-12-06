@@ -1,3 +1,4 @@
+import { PanelNotice } from "@/components/panel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -91,7 +92,7 @@ export function ZellijConfirmDialog({
         if (!open) onCancel();
       }}
     >
-      <DialogContent className="gap-4 p-5 sm:max-w-[440px]">
+      <DialogContent className="gap-4 rounded-xl border border-border bg-popover p-5 shadow-lg sm:max-w-[440px]">
         <DialogHeader className="gap-1 text-left">
           <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <HugeiconsIcon
@@ -109,26 +110,25 @@ export function ZellijConfirmDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-1.5 rounded-md border border-border/70 bg-muted/40 p-3">
+        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-muted/40 p-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="text-[11px] font-medium text-muted-foreground">
               Session
             </span>
             {hostAlias ? (
-              <span className="truncate text-[10px] text-muted-foreground/80">
-                Host: <span className="font-mono text-foreground">{hostAlias}</span>
+              <span className="truncate text-[11px] text-muted-foreground">
+                Host:{" "}
+                <span className="font-mono text-foreground">{hostAlias}</span>
               </span>
             ) : null}
           </div>
-          <div className="break-all font-mono text-xs font-semibold text-foreground">
+          <div className="break-all text-[13px] font-medium text-foreground">
             {target}
           </div>
         </div>
 
         {copy.warning ? (
-          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-[11px] leading-relaxed text-destructive">
-            {copy.warning}
-          </div>
+          <PanelNotice tone="error" message={copy.warning} />
         ) : null}
 
         <DialogFooter className="gap-2 pt-1 sm:gap-2">
@@ -138,7 +138,7 @@ export function ZellijConfirmDialog({
             size="sm"
             disabled={busy}
             onClick={onCancel}
-            className="h-8 text-xs text-muted-foreground hover:text-foreground"
+            className="h-8 rounded-md text-xs text-muted-foreground hover:text-foreground"
           >
             Cancel
           </Button>
@@ -148,9 +148,9 @@ export function ZellijConfirmDialog({
             size="sm"
             disabled={busy}
             onClick={onConfirm}
-            className="h-8 text-xs font-medium"
+            className="h-8 rounded-md text-xs font-medium"
           >
-            {busy ? "Working…" : copy.label}
+            {busy ? "Working..." : copy.label}
           </Button>
         </DialogFooter>
       </DialogContent>

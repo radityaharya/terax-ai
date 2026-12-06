@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import {
   Alert02Icon,
   Cancel01Icon,
@@ -32,7 +33,7 @@ type Props = {
   onUrlChange: (url: string) => void;
 };
 
-// Tear the iframe down after this much invisibility — a background dev
+// Tear the iframe down after this much invisibility - a background dev
 // server page can hold hundreds of MB inside the WebView.
 const SUSPEND_AFTER_MS = 30_000;
 
@@ -90,12 +91,12 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
           onReload={() => setNonce((n) => n + 1)}
         />
         {showXfoHint ? (
-          <div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border/60 bg-amber-500/8 px-3 text-[11px] text-amber-600 dark:text-amber-400">
+          <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 text-[12px] text-muted-foreground">
             <HugeiconsIcon
               icon={Alert02Icon}
-              size={12}
+              size={14}
               strokeWidth={1.75}
-              className="shrink-0"
+              className="shrink-0 text-amber-600 dark:text-amber-400"
             />
             <span className="truncate">
               Many public sites refuse to embed (X-Frame-Options). If the page
@@ -106,13 +107,13 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
         {showCookieHint ? (
           <div
             role="note"
-            className="flex h-7 shrink-0 items-center gap-1.5 border-b border-border/60 bg-sky-500/8 px-3 text-[11px] text-sky-700 dark:text-sky-300"
+            className="flex h-8 shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 text-[12px] text-muted-foreground"
           >
             <HugeiconsIcon
               icon={InformationCircleIcon}
-              size={12}
+              size={14}
               strokeWidth={1.75}
-              className="shrink-0"
+              className="shrink-0 text-muted-foreground"
             />
             <span
               className="min-w-0 flex-1 truncate"
@@ -123,11 +124,11 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
             <button
               type="button"
               onClick={() => void openUrl(url).catch(console.error)}
-              className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium hover:bg-sky-500/15"
+              className="flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-accent/60"
             >
               <HugeiconsIcon
                 icon={LinkSquare02Icon}
-                size={10}
+                size={12}
                 strokeWidth={1.75}
               />
               Open in browser
@@ -137,9 +138,9 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
               aria-label="Dismiss cookie sign-in notice"
               title="Dismiss"
               onClick={() => setDismissedCookieOrigin(cookieOrigin)}
-              className="flex size-5 shrink-0 items-center justify-center rounded text-sky-700/70 hover:bg-sky-500/15 hover:text-sky-800 dark:text-sky-300/70 dark:hover:text-sky-200"
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
             >
-              <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={2} />
+              <HugeiconsIcon icon={Cancel01Icon} size={12} strokeWidth={1.75} />
             </button>
           </div>
         ) : null}
@@ -160,7 +161,7 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
                 // sandbox grants the bare minimum for a dev preview: scripts,
                 // same-origin (cookies/storage for the previewed app), forms,
                 // popups for "open in new tab". Critically OMITS
-                // `allow-top-navigation*` — without it the iframe cannot
+                // `allow-top-navigation*` - without it the iframe cannot
                 // navigate the parent Tauri webview to an attacker origin,
                 // which would otherwise expose `window.__TAURI__` IPC.
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads"
@@ -187,46 +188,47 @@ export const PreviewPane = forwardRef<PreviewPaneHandle, Props>(
 function SuspendedState({ onReload }: { onReload: () => void }) {
   return (
     <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
-      <div className="flex size-10 items-center justify-center rounded-2xl border border-border/60 bg-card text-muted-foreground">
-        <HugeiconsIcon icon={Globe02Icon} size={18} strokeWidth={1.5} />
+      <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+        <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.75} />
       </div>
       <div className="space-y-1">
-        <p className="text-[12.5px] font-medium text-foreground">
+        <p className="text-[14px] font-medium text-foreground">
           Preview suspended
         </p>
-        <p className="max-w-xs text-[11px] leading-relaxed text-muted-foreground">
+        <p className="max-w-xs text-[12px] leading-relaxed text-muted-foreground">
           Released to free memory after sitting in the background.
         </p>
       </div>
-      <button
+      <Button
         type="button"
+        variant="outline"
+        size="sm"
         onClick={onReload}
-        className="rounded-md border border-border/60 bg-card px-3 py-1 text-[11px] hover:bg-accent/50"
+        className="h-8 rounded-md border-border px-3 text-[12px]"
       >
         Reload
-      </button>
+      </Button>
     </div>
   );
 }
 
 function EmptyState() {
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
-      <div className="flex size-12 items-center justify-center rounded-2xl border border-border/60 bg-card text-muted-foreground">
-        <HugeiconsIcon icon={Globe02Icon} size={20} strokeWidth={1.5} />
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+      <div className="flex size-8 items-center justify-center rounded-lg border border-border bg-muted/60 text-muted-foreground">
+        <HugeiconsIcon icon={Globe02Icon} size={16} strokeWidth={1.75} />
       </div>
-      <div className="space-y-1.5">
-        <p className="text-sm font-medium text-foreground">
+      <div className="space-y-1">
+        <p className="text-[14px] font-medium text-foreground">
           Nothing to preview yet
         </p>
-        <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-          Type a URL above, or open the{" "}
-          <span className="rounded bg-muted px-1 py-0.5 font-mono text-[10.5px]">
+        <p className="max-w-sm text-[12px] leading-relaxed text-muted-foreground">
+          Enter a URL above or open the{" "}
+          <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
             Ports
           </span>{" "}
-          dropdown to jump straight to your running dev server. Public sites
-          often block embedding. Open them in your browser via the link icon if
-          you see a blank page.
+          menu to connect to a running dev server. Public sites often block
+          embedding; open them externally if you see a blank page.
         </p>
       </div>
     </div>

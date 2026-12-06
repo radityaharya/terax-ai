@@ -1,4 +1,4 @@
-import { cn } from "@/lib/utils";
+import { PanelIconButton, PanelLoading, PanelNotice } from "@/components/panel";
 import { Cancel01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect } from "react";
@@ -47,8 +47,8 @@ const ROWS: {
   {
     target: "networks",
     label: "Unused networks",
-    size: () => "—",
-    reclaimable: () => "—",
+    size: () => "-",
+    reclaimable: () => "-",
   },
   {
     target: "builder",
@@ -59,8 +59,8 @@ const ROWS: {
   {
     target: "system",
     label: "Everything unused",
-    size: () => "—",
-    reclaimable: () => "—",
+    size: () => "-",
+    reclaimable: () => "-",
     options: { all: true, volumes: true },
     optionLabel: "Include unused images + volumes",
   },
@@ -152,37 +152,35 @@ export function CleanupHub({ hostId, onClose, bare }: Props) {
 
   function CleanupBody() {
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-2.5 py-2">
         {diskLoading && !disk ? (
-          <div className="py-6 text-center text-[11px] text-muted-foreground/70">
-            Measuring disk usage…
-          </div>
+          <PanelLoading label="Measuring disk usage..." />
         ) : diskError && !disk ? (
-          <div className="break-words py-6 text-center text-[11px] text-destructive">
-            {diskError}
-          </div>
+          <PanelNotice tone="error" message={diskError} />
         ) : disk ? (
           ROWS.map((row) => (
             <div
               key={row.target}
-              className="rounded-md border border-border/40 px-2 py-1.5"
+              className="rounded-lg border border-border px-2.5 py-2"
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[12px] font-medium text-foreground">
+                <span className="text-[13px] font-medium text-foreground">
                   {row.label}
                 </span>
-                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {row.size(disk)}
                 </span>
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-2">
-                <span className="truncate text-[10px] text-muted-foreground/70">
-                  reclaimable: {row.reclaimable(disk)}
+                <span className="truncate text-[11px] text-muted-foreground">
+                  Reclaimable: {row.reclaimable(disk)}
                   {row.optionLabel ? ` · ${row.optionLabel}` : ""}
                 </span>
-                <button
-                  type="button"
+                <PanelIconButton
+                  size="row"
+                  label={`Prune ${row.label}`}
                   disabled={pruning !== null}
+                  danger
                   onClick={() =>
                     void runPrune(
                       row.target,
@@ -191,41 +189,34 @@ export function CleanupHub({ hostId, onClose, bare }: Props) {
                       row.reclaimable(disk),
                     )
                   }
-                  title={`Prune ${row.label}`}
-                  aria-label={`Prune ${row.label}`}
-                  className={cn(
-                    "flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-accent hover:text-foreground",
-                    pruning !== null && "opacity-50",
-                  )}
                 >
                   <HugeiconsIcon
                     icon={Delete02Icon}
                     size={13}
                     strokeWidth={1.75}
                   />
-                </button>
+                </PanelIconButton>
               </div>
             </div>
           ))
         ) : null}
         {pruneOutput ? (
-          <div className="mt-1 rounded-md bg-accent/50 p-2">
+          <div className="mt-1 rounded-lg bg-muted/60 p-2.5">
             <div className="flex items-start justify-between gap-2">
-              <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed text-foreground/80">
+              <pre className="min-w-0 flex-1 whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-foreground/85">
                 {pruneOutput}
               </pre>
-              <button
-                type="button"
+              <PanelIconButton
+                size="row"
+                label="Dismiss prune output"
                 onClick={() => clearPruneOutput(hostId)}
-                aria-label="Dismiss prune output"
-                className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/70 hover:bg-accent hover:text-foreground"
               >
                 <HugeiconsIcon
                   icon={Cancel01Icon}
                   size={12}
                   strokeWidth={1.75}
                 />
-              </button>
+              </PanelIconButton>
             </div>
           </div>
         ) : null}
