@@ -35,6 +35,7 @@ export type AcpToolInput = {
   rawInput?: unknown;
   diffs?: AcpToolDiff[];
   text?: string;
+  terminalIds?: string[];
 };
 
 export type AcpToolOutput = {
@@ -47,6 +48,7 @@ export type AcpToolOutput = {
   diffs?: AcpToolDiff[];
   locations?: Array<{ path: string; line?: number | null }>;
   rawOutput?: unknown;
+  terminalIds?: string[];
 };
 
 type ToolCallRecord = {
@@ -94,9 +96,11 @@ export function extractContentBlockText(block: ContentBlock): string {
 export function extractToolContent(items: readonly ToolCallContent[]): {
   text: string;
   diffs: AcpToolDiff[];
+  terminalIds: string[];
 } {
   const texts: string[] = [];
   const diffs: AcpToolDiff[] = [];
+  const terminalIds: string[] = [];
   for (const item of items) {
     if (item.type === "content") {
       const t = extractContentBlockText(item.content);
@@ -109,10 +113,12 @@ export function extractToolContent(items: readonly ToolCallContent[]): {
         newText: item.newText,
       });
     } else if (item.type === "terminal") {
-      texts.push(`[terminal ${item.terminalId}]`);
+      if (item.terminalId && !terminalIds.includes(item.terminalId)) {
+        terminalIds.push(item.terminalId);
+      }
     }
   }
-  return { text: texts.join("\n"), diffs };
+  return { text: texts.join("\n"), diffs, terminalIds };
 }
 
 export function mapPlanEntriesToTodos(entries: readonly PlanEntry[]): Todo[] {
@@ -125,7 +131,7 @@ export function mapPlanEntriesToTodos(entries: readonly PlanEntry[]): Todo[] {
 }
 
 function buildToolInput(rec: ToolCallRecord): AcpToolInput {
-  const { text, diffs } = extractToolContent(rec.content);
+  const { text, diffs, terminalIds } = extractToolContent(rec.content);
   const input: AcpToolInput = {
     __acp: true,
     title: rec.title,
@@ -142,11 +148,12 @@ function buildToolInput(rec: ToolCallRecord): AcpToolInput {
   if (rec.rawInput !== undefined) input.rawInput = rec.rawInput;
   if (diffs.length > 0) input.diffs = diffs;
   if (text) input.text = text;
+  if (terminalIds.length > 0) input.terminalIds = terminalIds;
   return input;
 }
 
 function buildToolOutput(rec: ToolCallRecord): AcpToolOutput {
-  const { text, diffs } = extractToolContent(rec.content);
+  const { text, diffs, terminalIds } = extractToolContent(rec.content);
   const output: AcpToolOutput = {
     __acp: true,
     title: rec.title,
@@ -163,6 +170,7 @@ function buildToolOutput(rec: ToolCallRecord): AcpToolOutput {
     }));
   }
   if (rec.rawOutput !== undefined) output.rawOutput = rec.rawOutput;
+  if (terminalIds.length > 0) output.terminalIds = terminalIds;
   return output;
 }
 

@@ -15,6 +15,7 @@ serde_json = "1"
 shared_child = "1"
 terax-control-protocol = { path = "../terax-control-protocol" }
 terax-core = { path = "../terax-core" }
+terax-mcp = { path = "../terax-mcp" }
 getrandom = "0.4"
 dirs = "7"
 # Iroh P2P fallback transport. Default features include `tls-ring`, which

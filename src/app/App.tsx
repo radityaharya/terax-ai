@@ -61,6 +61,7 @@ import {
   HostKeyDialog,
   HostsPanel,
   probeHost,
+  refreshHosts,
   SshAuthDialog,
   type SshHost,
   useHostStore,
@@ -1638,12 +1639,66 @@ export default function App() {
     [openFileTab],
   );
 
+  const openControlTerminal = useCallback(
+    async ({
+      host,
+      cwd,
+      title,
+    }: {
+      host?: string;
+      cwd?: string;
+      title?: string;
+    }) => {
+      let env: WorkspaceEnv = LOCAL_WORKSPACE;
+      let resolvedCwd = cwd;
+      let resolvedTitle = title;
+      if (host) {
+        let hosts = useHostStore.getState().hosts;
+        if (hosts.length === 0) hosts = await refreshHosts();
+        const needle = host.toLowerCase();
+        const matched = hosts.find(
+          (h) => h.id === host || h.alias.toLowerCase() === needle,
+        );
+        if (!matched) {
+          return {
+            error: {
+              code: "host_not_found",
+              message: `unknown SSH host '${host}'`,
+            },
+          };
+        }
+        env = { kind: "ssh", hostId: matched.id };
+        const known = useHostStore.getState().connections[matched.id];
+        if (!resolvedCwd && known?.state === "online" && known.home) {
+          resolvedCwd = known.home;
+        }
+        resolvedTitle ??= matched.alias;
+      } else if (!resolvedCwd) {
+        resolvedCwd = home ?? undefined;
+      }
+      if (title) {
+        const { tabId, leafIds: createdLeafIds } = newAgentGroupTab(
+          resolvedCwd,
+          title,
+          1,
+          env,
+        );
+        return { tabId, leafId: createdLeafIds[0] };
+      }
+      const tabId = newTabWithEnv(env, resolvedCwd, resolvedTitle);
+      return { tabId, leafId: null };
+    },
+    [home, newAgentGroupTab, newTabWithEnv],
+  );
+
   useControlBridge({
     ready: spacesHydrated && launchCwdResolved,
     tabsRef,
     activeTabIdRef: activeIdRef,
     activeSpaceIdRef,
     onOpen: openControlFile,
+    onOpenTerminal: openControlTerminal,
+    onFocusTerminal: activateAgentTarget,
   });
 
   useEffect(() => {

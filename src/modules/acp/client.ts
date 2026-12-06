@@ -13,12 +13,17 @@ import { invoke } from "@tauri-apps/api/core";
 import type { FinishReason, UIMessage, UIMessageChunk } from "ai";
 import { type AcpAgentConfig, acpAgentsStore } from "./config";
 import { registerAcpSessionKiller } from "./lifecycle";
+import { resolveTeraxMcpServer } from "./mcp";
 import { workspaceLocationLabel } from "./modelId";
 import {
   cancelAcpPermission,
   cancelAcpPermissionsForSession,
   registerAcpPermission,
 } from "./permissions";
+import {
+  type AcpTerminalManager,
+  createAcpTerminalManager,
+} from "./terminal";
 import {
   type AcpExit,
   type AcpProcessTransport,
@@ -57,6 +62,7 @@ type ManagedAcpSession = {
   process: AcpProcessTransport;
   connection: ClientConnection;
   activeSession: ActiveSession;
+  terminalManager: AcpTerminalManager;
   authMethods: AuthMethod[];
   supportsImagePrompt: boolean;
   activeTurn: TurnSink | null;
@@ -85,6 +91,7 @@ function destroySession(chatSessionId: string): void {
   try {
     existing.connection.close();
   } catch {}
+  void existing.terminalManager.releaseAll();
   void existing.process.kill();
 }
 
@@ -387,6 +394,11 @@ async function ensureSession(opts: {
   }
 
   const fsEnabled = fsCapabilitiesForWorkspace(opts.workspace);
+  const terminalManager = createAcpTerminalManager({
+    chatSessionId: opts.chatSessionId,
+    workspace: opts.workspace,
+    defaultCwd: sessionCwd,
+  });
   let managedRef: ManagedAcpSession | null = null;
   let permSeq = 0;
 
@@ -490,6 +502,24 @@ async function ensureSession(opts: {
     });
   }
 
+  app.onRequest(methods.client.terminal.create, async ({ params }) =>
+    terminalManager.createTerminal(params),
+  );
+  app.onRequest(methods.client.terminal.output, async ({ params }) =>
+    terminalManager.terminalOutput(params),
+  );
+  app.onRequest(
+    methods.client.terminal.waitForExit,
+    async ({ params, signal }) =>
+      terminalManager.waitForTerminalExit(params, signal),
+  );
+  app.onRequest(methods.client.terminal.kill, async ({ params }) =>
+    terminalManager.killTerminal(params),
+  );
+  app.onRequest(methods.client.terminal.release, async ({ params }) =>
+    terminalManager.releaseTerminal(params),
+  );
+
   const stream = ndJsonStream(proc.writable, proc.readable);
   const connection = app.connect(stream);
 
@@ -512,7 +542,7 @@ async function ensureSession(opts: {
             readTextFile: fsEnabled,
             writeTextFile: fsEnabled,
           },
-          terminal: false,
+          terminal: true,
         },
         clientInfo: {
           name: "terax",
@@ -526,13 +556,17 @@ async function ensureSession(opts: {
     );
     authMethods = initResp.authMethods ?? [];
 
-    const activeSession = await connection.agent
-      .buildSession(sessionCwd)
-      .start(
-        opts.abortSignal
-          ? { cancellationSignal: opts.abortSignal, stopWaitingOnCancel: true }
-          : undefined,
-      );
+    const teraxMcp = await resolveTeraxMcpServer(opts.workspace, proc.id);
+    let sessionBuilder = connection.agent.buildSession(sessionCwd);
+    if (teraxMcp) {
+      sessionBuilder = sessionBuilder.withMcpServer(teraxMcp);
+    }
+
+    const activeSession = await sessionBuilder.start(
+      opts.abortSignal
+        ? { cancellationSignal: opts.abortSignal, stopWaitingOnCancel: true }
+        : undefined,
+    );
 
     const managed: ManagedAcpSession = {
       chatSessionId: opts.chatSessionId,
@@ -544,6 +578,7 @@ async function ensureSession(opts: {
       process: proc,
       connection,
       activeSession,
+      terminalManager,
       authMethods,
       supportsImagePrompt: Boolean(
         initResp.agentCapabilities?.promptCapabilities?.image,
@@ -562,6 +597,7 @@ async function ensureSession(opts: {
     return { session: managed, authMethods };
   } catch (err) {
     connection.close(err);
+    void terminalManager.releaseAll();
     const exit = await waitForExitBriefly(proc);
     void proc.kill();
     const formatted = formatAcpError(err, {

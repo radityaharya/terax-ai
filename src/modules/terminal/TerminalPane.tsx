@@ -22,6 +22,7 @@ import {
   ghosttyBlockGeometry,
 } from "./ghostty/useGhosttyTerminalSession";
 import { ghosttyBlocks } from "./ghostty/ghosttyBlockSessions";
+import { useAgentActivityStore } from "./lib/agentActivity";
 
 export type TerminalPaneHandle = {
   write: (data: string) => void;
@@ -189,6 +190,7 @@ const GhosttyTerminalPane = memo(
             <GhosttyBlockOverlay leafId={leafId} />
           </Suspense>
         )}
+        <AgentBridgeBadge leafId={leafId} />
         {!session.error && session.connecting && (
           <ConnectingOverlay env={env} onRetry={session.retry} />
         )}
@@ -235,6 +237,23 @@ const GhosttyTerminalPane = memo(
     );
   }),
 );
+
+function AgentBridgeBadge({ leafId }: { leafId: number }) {
+  const label = useAgentActivityStore(
+    (state) => state.bridgeActivity[leafId] ?? null,
+  );
+  if (!label) return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none absolute top-2 right-3 z-20 flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground shadow-sm"
+    >
+      <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
 
 /** Non-blocking "connecting" indicator for the window between a terminal
  *  tab opening and its shell/PTY actually spawning (an SSH handshake here

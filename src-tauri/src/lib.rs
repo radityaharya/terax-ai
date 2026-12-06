@@ -347,6 +347,7 @@ pub fn run() {
             acp::acp_spawn,
             acp::acp_write,
             acp::acp_kill,
+            acp::acp_terax_mcp_spec,
             fs::search::fs_search,
             fs::search::fs_list_files,
             fs::grep::fs_grep,

@@ -3,7 +3,14 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { focusAcpTerminal, useAcpTerminalStore } from "@/modules/acp/terminal";
+import {
+  extractTerminalCardData,
+  TERMINAL_CARD_TAIL_LINES,
+  type TerminalCardData,
+} from "@/modules/acp/terminalCard";
 import type {
   AcpToolDiff,
   AcpToolInput,
@@ -20,7 +27,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
-import { memo } from "react";
+import { memo, useState } from "react";
 
 type ToolState = (ToolUIPart | DynamicToolUIPart)["state"];
 
@@ -167,6 +174,29 @@ export const AcpToolCard = memo(function AcpToolCard({
 }: Props) {
   const acpIn = asAcpInput(input);
   const acpOut = asAcpOutput(output);
+  const acpTerminalId =
+    acpOut?.terminalIds?.[0] ?? acpIn?.terminalIds?.[0] ?? null;
+  const terminalSnapshot = useAcpTerminalStore((s) =>
+    acpTerminalId ? s.terminals[acpTerminalId] : undefined,
+  );
+  const terminalCard = extractTerminalCardData({
+    toolName,
+    state,
+    title: partTitle,
+    acpIn,
+    acpOut,
+    snapshot: terminalSnapshot,
+  });
+
+  if (terminalCard) {
+    return (
+      <TerminalToolCard
+        data={terminalCard}
+        state={state}
+        errorText={errorText}
+      />
+    );
+  }
 
   const kind =
     acpOut?.kind ?? acpIn?.kind ?? toolName.replace(/^acp:/, "") ?? "other";
@@ -324,6 +354,148 @@ export const AcpToolCard = memo(function AcpToolCard({
     </Collapsible>
   );
 });
+
+function TerminalToolCard({
+  data,
+  state,
+  errorText,
+}: {
+  data: TerminalCardData;
+  state: ToolState;
+  errorText?: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const isError =
+    state === "output-error" ||
+    data.timedOut ||
+    (data.exitCode !== null && data.exitCode !== 0);
+  const isDenied = state === "output-denied";
+  const hasOutput = data.tail.length > 0;
+  const canExpand = data.totalLines > TERMINAL_CARD_TAIL_LINES;
+  const shownText = expanded
+    ? truncateText(data.fullOutput)
+    : data.tail.join("\n");
+
+  return (
+    <div className="not-prose w-full overflow-hidden rounded-md border border-border/60 bg-muted/25">
+      <div
+        className={cn(
+          "flex items-center gap-2 px-2.5 py-1.5 text-[12px]",
+          (hasOutput || errorText) && "border-b border-border/40 bg-muted/40",
+        )}
+      >
+        {data.running ? (
+          <Spinner className="size-3 shrink-0 text-amber-500" />
+        ) : (
+          <span
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              isError
+                ? "bg-destructive"
+                : isDenied
+                  ? "bg-orange-500"
+                  : data.exitCode === 0
+                    ? "bg-emerald-500"
+                    : STATUS_DOT[state],
+            )}
+            title={STATUS_LABEL[state]}
+          />
+        )}
+        <HugeiconsIcon
+          icon={TerminalIcon}
+          size={13}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground"
+        />
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-[11.5px] font-medium text-foreground"
+          title={data.command}
+        >
+          {data.command}
+        </span>
+
+        {data.timedOut ? (
+          <span className="shrink-0 rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive">
+            timed out
+          </span>
+        ) : data.exitCode !== null ? (
+          <span
+            className={cn(
+              "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium",
+              data.exitCode === 0
+                ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                : "bg-destructive/15 text-destructive",
+            )}
+          >
+            exit {data.exitCode}
+          </span>
+        ) : data.signal ? (
+          <span className="shrink-0 rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[10px] font-medium text-destructive">
+            {data.signal}
+          </span>
+        ) : isDenied ? (
+          <span className="shrink-0 text-[10px] font-medium text-orange-500">
+            denied
+          </span>
+        ) : state === "output-error" ? (
+          <span className="shrink-0 text-[10px] font-medium text-destructive">
+            failed
+          </span>
+        ) : null}
+
+        {data.leafId !== null ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (data.leafId !== null) {
+                focusAcpTerminal(data.leafId);
+              }
+            }}
+            className="shrink-0 rounded border border-border/60 bg-background/70 px-1.5 py-0.5 text-[10.5px] font-medium text-foreground/85 transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            Open terminal
+          </button>
+        ) : null}
+      </div>
+
+      {hasOutput ? (
+        <div className="bg-background/30">
+          <pre
+            className={cn(
+              "overflow-auto px-2.5 py-1.5 font-mono text-[11px] leading-[1.4] text-foreground/90 whitespace-pre-wrap break-words",
+              expanded ? "max-h-80" : "max-h-48",
+            )}
+          >
+            {shownText}
+          </pre>
+          {canExpand ? (
+            <div className="flex items-center justify-between border-t border-border/30 px-2.5 py-1 text-[10px] text-muted-foreground">
+              <span>
+                {expanded
+                  ? `${data.totalLines} lines`
+                  : `Showing last ${TERMINAL_CARD_TAIL_LINES} of ${data.totalLines} lines`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="font-medium text-foreground/75 hover:text-foreground"
+              >
+                {expanded ? "Collapse" : "Show all"}
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {errorText ? (
+        <div className="border-t border-destructive/20 bg-destructive/10 px-2.5 py-1.5 font-mono text-[11px] text-destructive whitespace-pre-wrap">
+          {errorText}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function DiffBlock({ diff }: { diff: AcpToolDiff }) {
   const { lines, truncated } = computeCompactDiff(diff.oldText, diff.newText);

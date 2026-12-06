@@ -12,8 +12,15 @@ use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 use terax_control_protocol::{
     ControlDescriptor, ControlRequest, ControlResponse, FrontendRequest, FrontendResponse,
-    OpenParams, MAX_MESSAGE_BYTES, METHODS, METHOD_CAPABILITIES, METHOD_IDENTIFY, METHOD_OPEN,
-    METHOD_PING, PROTOCOL_VERSION, SERVER_RESPONSE_ID,
+    OpenParams, TerminalKeyParams, TerminalListParams, TerminalOpenParams, TerminalReadParams,
+    TerminalRunParams, TerminalWaitParams, TerminalWriteParams, DEFAULT_TERMINAL_RUN_TIMEOUT_MS,
+    DEFAULT_TERMINAL_WAIT_TIMEOUT_MS, MAX_MESSAGE_BYTES, MAX_TERMINAL_COMMAND_BYTES,
+    MAX_TERMINAL_CWD_BYTES, MAX_TERMINAL_HOST_BYTES, MAX_TERMINAL_KEYS, MAX_TERMINAL_KEY_BYTES,
+    MAX_TERMINAL_PATTERN_BYTES, MAX_TERMINAL_READ_LINES, MAX_TERMINAL_TIMEOUT_MS,
+    MAX_TERMINAL_TITLE_BYTES, MAX_TERMINAL_WRITE_BYTES, METHODS, METHOD_CAPABILITIES,
+    METHOD_IDENTIFY, METHOD_OPEN, METHOD_PING, METHOD_TERMINAL_KEY, METHOD_TERMINAL_LIST,
+    METHOD_TERMINAL_OPEN, METHOD_TERMINAL_READ, METHOD_TERMINAL_RUN, METHOD_TERMINAL_WAIT,
+    METHOD_TERMINAL_WRITE, PROTOCOL_VERSION, SERVER_RESPONSE_ID,
 };
 
 use crate::modules::{fs, workspace};
@@ -42,6 +49,51 @@ struct ControlCore {
     shutting_down: AtomicBool,
     active_connections: AtomicUsize,
     pending: Mutex<HashMap<String, SyncSender<FrontendResponse>>>,
+    /// Per-agent-session tokens: terminal methods only, revoked when the session ends.
+    scoped_tokens: Mutex<Vec<String>>,
+}
+
+/// Revokes its scoped control token on drop (owned by the agent session it was minted for).
+pub struct ScopedControlToken {
+    core: std::sync::Weak<ControlCore>,
+    token: String,
+}
+
+impl ScopedControlToken {
+    pub fn token(&self) -> &str {
+        &self.token
+    }
+}
+
+impl Drop for ScopedControlToken {
+    fn drop(&mut self) {
+        if let Some(core) = self.core.upgrade() {
+            core.scoped_tokens
+                .lock()
+                .expect("scoped tokens poisoned")
+                .retain(|t| t != &self.token);
+        }
+    }
+}
+
+/// Methods a scoped agent token may call. Everything else (open, identify) needs the main token.
+fn scoped_method_allowed(method: &str) -> bool {
+    method == METHOD_PING || method.starts_with("terminal_")
+}
+
+enum TokenScope {
+    Full,
+    Agent,
+}
+
+fn token_scope(main: &str, scoped: &[String], presented: &str) -> Option<TokenScope> {
+    if constant_time_eq(presented.as_bytes(), main.as_bytes()) {
+        return Some(TokenScope::Full);
+    }
+    scoped
+        .iter()
+        .any(|t| constant_time_eq(presented.as_bytes(), t.as_bytes()))
+        .then_some(TokenScope::Agent)
 }
 
 #[derive(Clone)]
@@ -55,6 +107,7 @@ impl Default for ControlState {
             shutting_down: AtomicBool::new(false),
             active_connections: AtomicUsize::new(0),
             pending: Mutex::new(HashMap::new()),
+            scoped_tokens: Mutex::new(Vec::new()),
         }))
     }
 }
@@ -99,6 +152,29 @@ impl ControlState {
 
     fn release_connection(&self) {
         self.0.active_connections.fetch_sub(1, Ordering::AcqRel);
+    }
+
+    /// Endpoint for one agent session: a fresh token limited to terminal methods,
+    /// revoked when the returned guard drops. Agents never see the main token.
+    pub fn mcp_endpoint(&self) -> Option<(String, ScopedControlToken, Option<PathBuf>)> {
+        if self.0.shutting_down.load(Ordering::Acquire) {
+            return None;
+        }
+        let runtime = self.0.runtime.get()?;
+        let token = generate_token().ok()?;
+        self.0
+            .scoped_tokens
+            .lock()
+            .expect("scoped tokens poisoned")
+            .push(token.clone());
+        Some((
+            runtime.address.clone(),
+            ScopedControlToken {
+                core: Arc::downgrade(&self.0),
+                token,
+            },
+            runtime.cli_path.clone(),
+        ))
     }
 }
 
@@ -289,7 +365,7 @@ fn read_request(reader: &mut impl BufRead) -> Result<ControlRequest, ReadRequest
 }
 
 fn route_request(
-    mut request: ControlRequest,
+    request: ControlRequest,
     app: &tauri::AppHandle,
     state: &ControlState,
 ) -> ControlResponse {
@@ -317,8 +393,22 @@ fn route_request(
             "control server is not initialized",
         );
     };
-    if !constant_time_eq(request.token.as_bytes(), runtime.token.as_bytes()) {
-        return ControlResponse::failure(request.id, "unauthorized", "invalid control token");
+    let scope = {
+        let scoped = state.0.scoped_tokens.lock().expect("scoped tokens poisoned");
+        token_scope(&runtime.token, &scoped, &request.token)
+    };
+    match scope {
+        None => {
+            return ControlResponse::failure(request.id, "unauthorized", "invalid control token")
+        }
+        Some(TokenScope::Agent) if !scoped_method_allowed(&request.method) => {
+            return ControlResponse::failure(
+                request.id,
+                "forbidden",
+                "agent session tokens may only use terminal methods",
+            )
+        }
+        Some(_) => {}
     }
 
     match request.method.as_str() {
@@ -351,22 +441,329 @@ fn route_request(
                 }
             };
             match validate_open_params(params, app) {
-                Ok(params) => match serde_json::to_value(params) {
-                    Ok(params) => {
-                        request.params = params;
-                        forward_to_frontend(request, app, state)
-                    }
-                    Err(error) => ControlResponse::failure(
+                Ok(params) => forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT),
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_LIST => {
+            let raw = if request.params.is_null() {
+                json!({})
+            } else {
+                request.params.clone()
+            };
+            let params: TerminalListParams = match serde_json::from_value(raw) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
                         request.id,
-                        "internal_error",
-                        format!("serialize open parameters: {error}"),
-                    ),
-                },
+                        "invalid_params",
+                        format!("invalid terminal_list parameters: {error}"),
+                    );
+                }
+            };
+            forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT)
+        }
+        METHOD_TERMINAL_READ => {
+            let params: TerminalReadParams = match serde_json::from_value(request.params.clone()) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_read parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_read_params(params) {
+                Ok(params) => forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT),
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_WRITE => {
+            let params: TerminalWriteParams = match serde_json::from_value(request.params.clone()) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_write parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_write_params(params) {
+                Ok(params) => forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT),
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_KEY => {
+            let params: TerminalKeyParams = match serde_json::from_value(request.params.clone()) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_key parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_key_params(params) {
+                Ok(params) => forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT),
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_RUN => {
+            let params: TerminalRunParams = match serde_json::from_value(request.params.clone()) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_run parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_run_params(params) {
+                Ok((params, timeout)) => {
+                    forward_validated_params(request, params, app, state, timeout)
+                }
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_WAIT => {
+            let params: TerminalWaitParams = match serde_json::from_value(request.params.clone()) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_wait parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_wait_params(params) {
+                Ok((params, timeout)) => {
+                    forward_validated_params(request, params, app, state, timeout)
+                }
+                Err((code, message)) => ControlResponse::failure(request.id, code, message),
+            }
+        }
+        METHOD_TERMINAL_OPEN => {
+            let raw = if request.params.is_null() {
+                json!({})
+            } else {
+                request.params.clone()
+            };
+            let params: TerminalOpenParams = match serde_json::from_value(raw) {
+                Ok(params) => params,
+                Err(error) => {
+                    return ControlResponse::failure(
+                        request.id,
+                        "invalid_params",
+                        format!("invalid terminal_open parameters: {error}"),
+                    );
+                }
+            };
+            match validate_terminal_open_params(params) {
+                Ok(params) => forward_validated_params(request, params, app, state, FRONTEND_TIMEOUT),
                 Err((code, message)) => ControlResponse::failure(request.id, code, message),
             }
         }
         _ => ControlResponse::failure(request.id, "unknown_method", "unknown control method"),
     }
+}
+
+fn forward_validated_params<T: serde::Serialize>(
+    mut request: ControlRequest,
+    params: T,
+    app: &tauri::AppHandle,
+    state: &ControlState,
+    timeout: Duration,
+) -> ControlResponse {
+    match serde_json::to_value(params) {
+        Ok(params) => {
+            request.params = params;
+            forward_to_frontend_with_timeout(request, app, state, timeout)
+        }
+        Err(error) => ControlResponse::failure(
+            request.id,
+            "internal_error",
+            format!("serialize {} parameters: {error}", request.method),
+        ),
+    }
+}
+
+fn validate_terminal_id(id: u32) -> Result<(), (&'static str, String)> {
+    if id == 0 {
+        return Err((
+            "invalid_params",
+            "terminal_id must be a positive integer".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_terminal_read_params(
+    params: TerminalReadParams,
+) -> Result<TerminalReadParams, (&'static str, String)> {
+    validate_terminal_id(params.terminal_id)?;
+    if let Some(lines) = params.lines {
+        if lines == 0 || lines > MAX_TERMINAL_READ_LINES {
+            return Err((
+                "invalid_params",
+                format!("lines must be between 1 and {MAX_TERMINAL_READ_LINES}"),
+            ));
+        }
+    }
+    Ok(params)
+}
+
+fn validate_terminal_write_params(
+    params: TerminalWriteParams,
+) -> Result<TerminalWriteParams, (&'static str, String)> {
+    validate_terminal_id(params.terminal_id)?;
+    if params.text.len() > MAX_TERMINAL_WRITE_BYTES {
+        return Err((
+            "invalid_params",
+            format!("text exceeds {MAX_TERMINAL_WRITE_BYTES} bytes"),
+        ));
+    }
+    Ok(params)
+}
+
+fn validate_terminal_key_params(
+    params: TerminalKeyParams,
+) -> Result<TerminalKeyParams, (&'static str, String)> {
+    validate_terminal_id(params.terminal_id)?;
+    if params.keys.is_empty() || params.keys.len() > MAX_TERMINAL_KEYS {
+        return Err((
+            "invalid_params",
+            format!("keys must contain 1-{MAX_TERMINAL_KEYS} entries"),
+        ));
+    }
+    for key in &params.keys {
+        if key.trim().is_empty() || key.len() > MAX_TERMINAL_KEY_BYTES || key.contains('\0') {
+            return Err((
+                "invalid_params",
+                format!("each key must contain 1-{MAX_TERMINAL_KEY_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    Ok(params)
+}
+
+fn validate_terminal_run_params(
+    params: TerminalRunParams,
+) -> Result<(TerminalRunParams, Duration), (&'static str, String)> {
+    if let Some(id) = params.terminal_id {
+        validate_terminal_id(id)?;
+    }
+    if params.new == Some(true) && params.terminal_id.is_some() {
+        return Err((
+            "invalid_params",
+            "cannot specify both terminal_id and new=true".to_string(),
+        ));
+    }
+    if params.command.trim().is_empty()
+        || params.command.len() > MAX_TERMINAL_COMMAND_BYTES
+        || params.command.contains('\0')
+    {
+        return Err((
+            "invalid_params",
+            format!("command must contain 1-{MAX_TERMINAL_COMMAND_BYTES} non-NUL bytes"),
+        ));
+    }
+    if let Some(timeout_ms) = params.timeout_ms {
+        if timeout_ms == 0 || timeout_ms > MAX_TERMINAL_TIMEOUT_MS {
+            return Err((
+                "invalid_params",
+                format!("timeout_ms must be between 1 and {MAX_TERMINAL_TIMEOUT_MS}"),
+            ));
+        }
+    }
+    if let Some(cwd) = &params.cwd {
+        if cwd.is_empty() || cwd.len() > MAX_TERMINAL_CWD_BYTES || cwd.contains('\0') {
+            return Err((
+                "invalid_params",
+                format!("cwd must contain 1-{MAX_TERMINAL_CWD_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    let timeout = frontend_timeout_for(params.timeout_ms, DEFAULT_TERMINAL_RUN_TIMEOUT_MS);
+    Ok((params, timeout))
+}
+
+fn validate_terminal_wait_params(
+    params: TerminalWaitParams,
+) -> Result<(TerminalWaitParams, Duration), (&'static str, String)> {
+    validate_terminal_id(params.terminal_id)?;
+    if params.pattern.is_none() && params.idle_ms.is_none() {
+        return Err((
+            "invalid_params",
+            "terminal_wait requires pattern and/or idle_ms".to_string(),
+        ));
+    }
+    if let Some(pattern) = &params.pattern {
+        if pattern.is_empty() || pattern.len() > MAX_TERMINAL_PATTERN_BYTES || pattern.contains('\0')
+        {
+            return Err((
+                "invalid_params",
+                format!("pattern must contain 1-{MAX_TERMINAL_PATTERN_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    if let Some(idle_ms) = params.idle_ms {
+        if idle_ms > MAX_TERMINAL_TIMEOUT_MS {
+            return Err((
+                "invalid_params",
+                format!("idle_ms must not exceed {MAX_TERMINAL_TIMEOUT_MS}"),
+            ));
+        }
+    }
+    if let Some(timeout_ms) = params.timeout_ms {
+        if timeout_ms == 0 || timeout_ms > MAX_TERMINAL_TIMEOUT_MS {
+            return Err((
+                "invalid_params",
+                format!("timeout_ms must be between 1 and {MAX_TERMINAL_TIMEOUT_MS}"),
+            ));
+        }
+    }
+    let timeout = frontend_timeout_for(params.timeout_ms, DEFAULT_TERMINAL_WAIT_TIMEOUT_MS);
+    Ok((params, timeout))
+}
+
+fn validate_terminal_open_params(
+    params: TerminalOpenParams,
+) -> Result<TerminalOpenParams, (&'static str, String)> {
+    if let Some(host) = &params.host {
+        if host.trim().is_empty() || host.len() > MAX_TERMINAL_HOST_BYTES || host.contains('\0') {
+            return Err((
+                "invalid_params",
+                format!("host must contain 1-{MAX_TERMINAL_HOST_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    if let Some(cwd) = &params.cwd {
+        if cwd.is_empty() || cwd.len() > MAX_TERMINAL_CWD_BYTES || cwd.contains('\0') {
+            return Err((
+                "invalid_params",
+                format!("cwd must contain 1-{MAX_TERMINAL_CWD_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    if let Some(title) = &params.title {
+        if title.is_empty() || title.len() > MAX_TERMINAL_TITLE_BYTES || title.contains('\0') {
+            return Err((
+                "invalid_params",
+                format!("title must contain 1-{MAX_TERMINAL_TITLE_BYTES} non-NUL bytes"),
+            ));
+        }
+    }
+    Ok(params)
+}
+
+fn frontend_timeout_for(requested_ms: Option<u64>, default_ms: u64) -> Duration {
+    Duration::from_millis(requested_ms.unwrap_or(default_ms).min(MAX_TERMINAL_TIMEOUT_MS))
+        + FRONTEND_TIMEOUT
 }
 
 fn validate_open_params(
@@ -436,6 +833,15 @@ fn forward_to_frontend(
     app: &tauri::AppHandle,
     state: &ControlState,
 ) -> ControlResponse {
+    forward_to_frontend_with_timeout(request, app, state, FRONTEND_TIMEOUT)
+}
+
+fn forward_to_frontend_with_timeout(
+    request: ControlRequest,
+    app: &tauri::AppHandle,
+    state: &ControlState,
+    timeout: Duration,
+) -> ControlResponse {
     if !state.0.frontend_ready.load(Ordering::Acquire) {
         return ControlResponse::failure(
             request.id,
@@ -481,7 +887,7 @@ fn forward_to_frontend(
         );
     }
 
-    match receiver.recv_timeout(FRONTEND_TIMEOUT) {
+    match receiver.recv_timeout(timeout) {
         Ok(response) if response.ok => {
             ControlResponse::success(id, response.result.unwrap_or(Value::Null))
         }
@@ -768,6 +1174,29 @@ fn remove_launcher_dir(bin_dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_tokens_are_terminal_only_and_revoked_on_drop() {
+        let state = ControlState::default();
+        let guard = ScopedControlToken {
+            core: Arc::downgrade(&state.0),
+            token: "scoped-abc".into(),
+        };
+        state.0.scoped_tokens.lock().unwrap().push(guard.token().to_string());
+        let scoped = state.0.scoped_tokens.lock().unwrap().clone();
+
+        assert!(matches!(token_scope("main", &scoped, "main"), Some(TokenScope::Full)));
+        assert!(matches!(token_scope("main", &scoped, "scoped-abc"), Some(TokenScope::Agent)));
+        assert!(token_scope("main", &scoped, "other").is_none());
+        assert!(scoped_method_allowed("terminal_run"));
+        assert!(scoped_method_allowed(METHOD_PING));
+        assert!(!scoped_method_allowed(METHOD_OPEN));
+        assert!(!scoped_method_allowed(METHOD_IDENTIFY));
+
+        drop(guard);
+        let scoped = state.0.scoped_tokens.lock().unwrap().clone();
+        assert!(token_scope("main", &scoped, "scoped-abc").is_none());
+    }
     use std::io::Cursor;
 
     fn open_params(path: String) -> OpenParams {
@@ -977,5 +1406,205 @@ mod tests {
             .mode()
             & 0o777;
         assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn terminal_read_validation_enforces_id_and_line_cap() {
+        let err = validate_terminal_read_params(TerminalReadParams {
+            terminal_id: 0,
+            mode: None,
+            lines: None,
+            since_offset: None,
+        })
+        .expect_err("reject zero terminal_id");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_read_params(TerminalReadParams {
+            terminal_id: 2,
+            mode: None,
+            lines: Some(0),
+            since_offset: None,
+        })
+        .expect_err("reject zero lines");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_read_params(TerminalReadParams {
+            terminal_id: 2,
+            mode: None,
+            lines: Some(MAX_TERMINAL_READ_LINES + 1),
+            since_offset: None,
+        })
+        .expect_err("reject lines above cap");
+        assert_eq!(err.0, "invalid_params");
+
+        assert!(validate_terminal_read_params(TerminalReadParams {
+            terminal_id: 2,
+            mode: None,
+            lines: Some(MAX_TERMINAL_READ_LINES),
+            since_offset: Some(0),
+        })
+        .is_ok());
+    }
+
+    #[test]
+    fn terminal_write_and_key_validation_enforces_bounds() {
+        let err = validate_terminal_write_params(TerminalWriteParams {
+            terminal_id: 2,
+            text: "a".repeat(MAX_TERMINAL_WRITE_BYTES + 1),
+            submit: false,
+        })
+        .expect_err("reject oversized write");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_key_params(TerminalKeyParams {
+            terminal_id: 2,
+            keys: vec![],
+        })
+        .expect_err("reject empty keys");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_key_params(TerminalKeyParams {
+            terminal_id: 2,
+            keys: vec!["enter".into(); MAX_TERMINAL_KEYS + 1],
+        })
+        .expect_err("reject too many keys");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_key_params(TerminalKeyParams {
+            terminal_id: 2,
+            keys: vec!["x".repeat(MAX_TERMINAL_KEY_BYTES + 1)],
+        })
+        .expect_err("reject oversized key token");
+        assert_eq!(err.0, "invalid_params");
+
+        assert!(validate_terminal_key_params(TerminalKeyParams {
+            terminal_id: 2,
+            keys: vec!["ctrl+c".into(), "enter".into()],
+        })
+        .is_ok());
+    }
+
+    #[test]
+    fn terminal_run_validation_enforces_limits_and_timeout_budget() {
+        let err = validate_terminal_run_params(TerminalRunParams {
+            terminal_id: Some(2),
+            command: "echo hi".into(),
+            timeout_ms: None,
+            new: Some(true),
+            cwd: None,
+        })
+        .expect_err("reject terminal_id + new");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_run_params(TerminalRunParams {
+            terminal_id: None,
+            command: "   ".into(),
+            timeout_ms: None,
+            new: None,
+            cwd: None,
+        })
+        .expect_err("reject blank command");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_run_params(TerminalRunParams {
+            terminal_id: Some(2),
+            command: "echo hi".into(),
+            timeout_ms: Some(MAX_TERMINAL_TIMEOUT_MS + 1),
+            new: None,
+            cwd: None,
+        })
+        .expect_err("reject timeout above cap");
+        assert_eq!(err.0, "invalid_params");
+
+        let (_, timeout) = validate_terminal_run_params(TerminalRunParams {
+            terminal_id: Some(2),
+            command: "echo hi".into(),
+            timeout_ms: Some(12_000),
+            new: None,
+            cwd: None,
+        })
+        .expect("accept valid run");
+        assert_eq!(timeout, Duration::from_secs(17));
+
+        let (_, default_timeout) = validate_terminal_run_params(TerminalRunParams {
+            terminal_id: None,
+            command: "echo hi".into(),
+            timeout_ms: None,
+            new: None,
+            cwd: None,
+        })
+        .expect("accept default timeout");
+        assert_eq!(
+            default_timeout,
+            Duration::from_millis(DEFAULT_TERMINAL_RUN_TIMEOUT_MS) + FRONTEND_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn terminal_wait_validation_enforces_pattern_length_and_timeout() {
+        let err = validate_terminal_wait_params(TerminalWaitParams {
+            terminal_id: 2,
+            pattern: None,
+            idle_ms: None,
+            timeout_ms: None,
+        })
+        .expect_err("reject missing pattern and idle_ms");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_wait_params(TerminalWaitParams {
+            terminal_id: 2,
+            pattern: Some("a".repeat(MAX_TERMINAL_PATTERN_BYTES + 1)),
+            idle_ms: None,
+            timeout_ms: None,
+        })
+        .expect_err("reject oversized regex pattern");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_wait_params(TerminalWaitParams {
+            terminal_id: 2,
+            pattern: Some("ready".into()),
+            idle_ms: None,
+            timeout_ms: Some(0),
+        })
+        .expect_err("reject zero timeout");
+        assert_eq!(err.0, "invalid_params");
+
+        let (_, timeout) = validate_terminal_wait_params(TerminalWaitParams {
+            terminal_id: 2,
+            pattern: Some("a".repeat(MAX_TERMINAL_PATTERN_BYTES)),
+            idle_ms: Some(500),
+            timeout_ms: Some(10_000),
+        })
+        .expect("accept valid wait");
+        assert_eq!(timeout, Duration::from_secs(15));
+    }
+
+    #[test]
+    fn terminal_open_validation_rejects_empty_and_oversized_fields() {
+        let err = validate_terminal_open_params(TerminalOpenParams {
+            host: Some("  ".into()),
+            cwd: None,
+            title: None,
+        })
+        .expect_err("reject blank host");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_open_params(TerminalOpenParams {
+            host: None,
+            cwd: Some("x".repeat(MAX_TERMINAL_CWD_BYTES + 1)),
+            title: None,
+        })
+        .expect_err("reject oversized cwd");
+        assert_eq!(err.0, "invalid_params");
+
+        let err = validate_terminal_open_params(TerminalOpenParams {
+            host: None,
+            cwd: None,
+            title: Some("t".repeat(MAX_TERMINAL_TITLE_BYTES + 1)),
+        })
+        .expect_err("reject oversized title");
+        assert_eq!(err.0, "invalid_params");
+
+        assert!(validate_terminal_open_params(TerminalOpenParams::default()).is_ok());
     }
 }

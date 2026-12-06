@@ -3,6 +3,7 @@
 //! without a host.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 
 use crate::modules::ssh::errors::{classify_stderr, SshError};
 use crate::modules::ssh::session::shell_quote;
@@ -10,6 +11,26 @@ use crate::modules::ssh::session::shell_quote;
 pub const MAX_ARGS: usize = 64;
 pub const MAX_ARG_BYTES: usize = 16 * 1024;
 pub const MAX_ENV_VARS: usize = 64;
+pub const TERAX_MCP_SERVER_NAME: &str = "terax";
+
+const REMOTE_SOCKET_PREFIX: &str = "/tmp/terax-ctl-";
+const REMOTE_SOCKET_SUFFIX: &str = ".sock";
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpMcpEnvVar {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpMcpServerSpec {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<AcpMcpEnvVar>,
+}
 
 /// Appended after the login PATH, never before: per-user installers (cargo,
 /// volta, bun, npm prefix) export these from interactive rc files that a
@@ -203,6 +224,248 @@ pub fn remote_command(
     }
     let shell = login_shell(shell_path);
     let script = exec_script(shell.flavor, cwd, env, argv);
+    let flag = if shell.login { "-lc" } else { "-c" };
+    Ok(format!(
+        "{} {} {}",
+        shell_quote(&shell.path),
+        flag,
+        shell_quote(&script)
+    ))
+}
+
+/// Formats a uid-agnostic remote socket path under `/tmp` with 16 hex chars
+/// of caller-supplied entropy. OpenSSH `-R` does not expand `$HOME`, so
+/// `/tmp/terax-ctl-<hex>.sock` works without remote shell expansion.
+pub fn format_remote_control_socket(random_bytes: [u8; 8]) -> String {
+    let mut out = String::with_capacity(
+        REMOTE_SOCKET_PREFIX.len() + random_bytes.len() * 2 + REMOTE_SOCKET_SUFFIX.len(),
+    );
+    out.push_str(REMOTE_SOCKET_PREFIX);
+    for byte in random_bytes {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out.push_str(REMOTE_SOCKET_SUFFIX);
+    out
+}
+
+pub fn generate_remote_control_socket() -> Result<String, String> {
+    let mut bytes = [0_u8; 8];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| format!("acp: generate remote control socket path: {e}"))?;
+    Ok(format_remote_control_socket(bytes))
+}
+
+pub fn is_valid_remote_control_socket(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix(REMOTE_SOCKET_PREFIX) else {
+        return false;
+    };
+    let Some(hex) = rest.strip_suffix(REMOTE_SOCKET_SUFFIX) else {
+        return false;
+    };
+    hex.len() == 16
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Validates that the control server address is loopback and returns its port.
+pub fn parse_control_port(address: &str) -> Result<u16, String> {
+    let addr: SocketAddr = address
+        .trim()
+        .parse()
+        .map_err(|e| format!("acp: invalid control server address: {e}"))?;
+    if !addr.ip().is_loopback() || addr.port() == 0 {
+        return Err("acp: control server address must be a non-zero loopback port".into());
+    }
+    Ok(addr.port())
+}
+
+/// Expands a leading `~` or `~/` against `home` so `McpServerStdio.command`
+/// is an absolute path (agents invoke MCP commands directly, not via a shell).
+pub fn expand_remote_tilde(path: &str, home: &str) -> String {
+    let home = home.trim().trim_end_matches('/');
+    if home.is_empty() || !home.starts_with('/') {
+        return path.to_string();
+    }
+    if path == "~" {
+        return home.to_string();
+    }
+    if let Some(rest) = path.strip_prefix("~/") {
+        return format!("{home}/{rest}");
+    }
+    path.to_string()
+}
+
+/// Converts a Windows drive path (`C:\...`, `C:/...`, `\\?\C:\...`) to its
+/// WSL `/mnt/<drive>/...` equivalent. Returns `None` for non-drive paths.
+pub fn windows_path_to_wsl(path: &str) -> Option<String> {
+    let raw = path.trim();
+    if raw.is_empty() || raw.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(raw);
+    let bytes = stripped.as_bytes();
+    if bytes.len() < 3 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return None;
+    }
+    if bytes[2] != b'\\' && bytes[2] != b'/' {
+        return None;
+    }
+    let drive = (bytes[0] as char).to_ascii_lowercase();
+    let rest = stripped[3..].replace('\\', "/");
+    let rest = rest.trim_start_matches('/');
+    if rest.is_empty() {
+        Some(format!("/mnt/{drive}"))
+    } else {
+        Some(format!("/mnt/{drive}/{rest}"))
+    }
+}
+
+pub fn build_local_mcp_spec(
+    cli_path: &str,
+    address: &str,
+    token: &str,
+) -> Option<AcpMcpServerSpec> {
+    let command = cli_path.trim();
+    if command.is_empty() || address.trim().is_empty() || token.trim().is_empty() {
+        return None;
+    }
+    Some(AcpMcpServerSpec {
+        name: TERAX_MCP_SERVER_NAME.to_string(),
+        command: command.to_string(),
+        args: vec!["mcp".to_string()],
+        env: vec![
+            AcpMcpEnvVar {
+                name: "TERAX_CONTROL_ADDR".to_string(),
+                value: address.trim().to_string(),
+            },
+            AcpMcpEnvVar {
+                name: "TERAX_CONTROL_TOKEN".to_string(),
+                value: token.trim().to_string(),
+            },
+        ],
+    })
+}
+
+pub fn build_wsl_mcp_spec(
+    cli_path: &str,
+    address: &str,
+    token: &str,
+) -> Option<AcpMcpServerSpec> {
+    if address.trim().is_empty() || token.trim().is_empty() {
+        return None;
+    }
+    let command = windows_path_to_wsl(cli_path)?;
+    Some(AcpMcpServerSpec {
+        name: TERAX_MCP_SERVER_NAME.to_string(),
+        command,
+        args: vec!["mcp".to_string()],
+        env: vec![
+            AcpMcpEnvVar {
+                name: "TERAX_CONTROL_ADDR".to_string(),
+                value: address.trim().to_string(),
+            },
+            AcpMcpEnvVar {
+                name: "TERAX_CONTROL_TOKEN".to_string(),
+                value: token.trim().to_string(),
+            },
+            // WSL only forwards listed Linux env vars into Windows .exe processes.
+            AcpMcpEnvVar {
+                name: "WSLENV".to_string(),
+                value: "TERAX_CONTROL_ADDR:TERAX_CONTROL_TOKEN".to_string(),
+            },
+        ],
+    })
+}
+
+pub fn build_ssh_mcp_spec(
+    remote_bin: &str,
+    remote_home: Option<&str>,
+    remote_socket: &str,
+    token: &str,
+) -> Option<AcpMcpServerSpec> {
+    let bin = remote_bin.trim();
+    if bin.is_empty() || token.trim().is_empty() || !is_valid_remote_control_socket(remote_socket) {
+        return None;
+    }
+    let command = match remote_home {
+        Some(home) => expand_remote_tilde(bin, home),
+        None => bin.to_string(),
+    };
+    if !command.starts_with('/') {
+        return None;
+    }
+    Some(AcpMcpServerSpec {
+        name: TERAX_MCP_SERVER_NAME.to_string(),
+        command,
+        args: vec![
+            "mcp".to_string(),
+            "--socket".to_string(),
+            remote_socket.to_string(),
+            "--token".to_string(),
+            token.trim().to_string(),
+        ],
+        env: Vec::new(),
+    })
+}
+
+/// Like `remote_command`, and when `remote_socket` is present installs a
+/// best-effort exit cleanup (`rm -f <socket>`) alongside sshd's unlink.
+pub fn remote_command_with_socket_cleanup(
+    shell_path: &str,
+    cwd: Option<&str>,
+    env: &[(String, String)],
+    argv: &[String],
+    remote_socket: Option<&str>,
+) -> Result<String, String> {
+    let Some(sock) = remote_socket else {
+        return remote_command(shell_path, cwd, env, argv);
+    };
+    if !is_valid_remote_control_socket(sock) {
+        return Err("acp: invalid remote control socket path".into());
+    }
+    if argv.first().is_some_and(|c| c.contains('=')) {
+        return Err("acp: the command must not contain '=' when run on a remote host".into());
+    }
+    let shell = login_shell(shell_path);
+    let dirs = FALLBACK_PATH_DIRS.join(":");
+    let mut script = String::new();
+    match shell.flavor {
+        ShellFlavor::Posix => {
+            script.push_str(&format!(
+                "PATH=\"$PATH:{dirs}\"; for d in $(ls -d \"$HOME\"/.nvm/versions/node/*/bin 2>/dev/null); do PATH=\"$PATH:$d\"; done; export PATH; "
+            ));
+            script.push_str(&format!(
+                "trap 'rm -f {sock} 2>/dev/null || true' EXIT HUP INT TERM; "
+            ));
+            if let Some(cwd) = cwd {
+                script.push_str(&format!("cd {} && ", shell_quote(cwd)));
+            }
+            if !env.is_empty() {
+                script.push_str("env ");
+                for (k, v) in env {
+                    script.push_str(&shell_quote(&format!("{k}={v}")));
+                    script.push(' ');
+                }
+            }
+            script.push_str(&quote_words(argv));
+        }
+        ShellFlavor::Fish => {
+            if let Some(cwd) = cwd {
+                script.push_str(&format!("cd {} && ", shell_quote(cwd)));
+            }
+            script.push_str(&format!("env PATH=\"$PATH:{dirs}\" "));
+            for (k, v) in env {
+                script.push_str(&shell_quote(&format!("{k}={v}")));
+                script.push(' ');
+            }
+            script.push_str(&quote_words(argv));
+            script.push_str(&format!(
+                "; set -l __rc $status; rm -f {sock} 2>/dev/null; exit $__rc"
+            ));
+        }
+    }
     let flag = if shell.login { "-lc" } else { "-c" };
     Ok(format!(
         "{} {} {}",
@@ -534,5 +797,135 @@ mod tests {
         assert_eq!(Location::Local.describe(), "local");
         assert_eq!(Location::Wsl { distro: "U".into() }.describe(), "wsl:U");
         assert_eq!(Location::Ssh { alias: "a".into() }.describe(), "ssh:a");
+    }
+
+    #[test]
+    fn remote_control_socket_formatting_and_validation() {
+        let sock = format_remote_control_socket([0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef]);
+        assert_eq!(sock, "/tmp/terax-ctl-0123456789abcdef.sock");
+        assert!(is_valid_remote_control_socket(&sock));
+        assert!(!is_valid_remote_control_socket("/tmp/terax-ctl-short.sock"));
+        assert!(!is_valid_remote_control_socket("/tmp/terax-ctl-0123456789ABCDEF.sock"));
+        assert!(!is_valid_remote_control_socket("/tmp/terax-ctl-0123456789abcde;rm.sock"));
+        assert!(!is_valid_remote_control_socket("$HOME/.cache/terax/ctl.sock"));
+    }
+
+    #[test]
+    fn control_port_requires_loopback_nonzero() {
+        assert_eq!(parse_control_port("127.0.0.1:45678"), Ok(45678));
+        assert_eq!(parse_control_port("[::1]:54321"), Ok(54321));
+        assert!(parse_control_port("0.0.0.0:45678").is_err());
+        assert!(parse_control_port("192.168.1.5:45678").is_err());
+        assert!(parse_control_port("127.0.0.1:0").is_err());
+        assert!(parse_control_port("not-an-addr").is_err());
+    }
+
+    #[test]
+    fn tilde_expansion_and_windows_wsl_conversion() {
+        assert_eq!(
+            expand_remote_tilde("~/.cache/terax/terax-remote", "/home/alice/"),
+            "/home/alice/.cache/terax/terax-remote"
+        );
+        assert_eq!(
+            expand_remote_tilde("/usr/local/bin/terax-remote", "/home/alice"),
+            "/usr/local/bin/terax-remote"
+        );
+        assert_eq!(
+            windows_path_to_wsl(r"C:\Program Files\Terax\terax-cli.exe"),
+            Some("/mnt/c/Program Files/Terax/terax-cli.exe".into())
+        );
+        assert_eq!(
+            windows_path_to_wsl(r"\\?\V:\terax-ai\src-tauri\binaries\terax-cli.exe"),
+            Some("/mnt/v/terax-ai/src-tauri/binaries/terax-cli.exe".into())
+        );
+        assert_eq!(
+            windows_path_to_wsl("D:/tools/terax-cli.exe"),
+            Some("/mnt/d/tools/terax-cli.exe".into())
+        );
+        assert_eq!(windows_path_to_wsl(r"\\server\share\terax.exe"), None);
+        assert_eq!(windows_path_to_wsl("relative/terax.exe"), None);
+    }
+
+    #[test]
+    fn mcp_specs_for_local_wsl_and_ssh() {
+        let local = build_local_mcp_spec("/opt/terax/terax-cli", "127.0.0.1:41234", "deadbeef")
+            .expect("local spec");
+        assert_eq!(local.name, "terax");
+        assert_eq!(local.command, "/opt/terax/terax-cli");
+        assert_eq!(local.args, vec!["mcp"]);
+        assert_eq!(
+            local.env,
+            vec![
+                AcpMcpEnvVar {
+                    name: "TERAX_CONTROL_ADDR".into(),
+                    value: "127.0.0.1:41234".into(),
+                },
+                AcpMcpEnvVar {
+                    name: "TERAX_CONTROL_TOKEN".into(),
+                    value: "deadbeef".into(),
+                },
+            ]
+        );
+
+        let wsl = build_wsl_mcp_spec(r"C:\Terax\terax-cli.exe", "127.0.0.1:41234", "deadbeef")
+            .expect("wsl spec");
+        assert_eq!(wsl.command, "/mnt/c/Terax/terax-cli.exe");
+        assert_eq!(wsl.args, vec!["mcp"]);
+        assert!(wsl
+            .env
+            .iter()
+            .any(|e| e.name == "WSLENV" && e.value == "TERAX_CONTROL_ADDR:TERAX_CONTROL_TOKEN"));
+
+        let sock = "/tmp/terax-ctl-0123456789abcdef.sock";
+        let ssh = build_ssh_mcp_spec(
+            "~/.cache/terax/terax-remote",
+            Some("/home/deploy"),
+            sock,
+            "tok123",
+        )
+        .expect("ssh spec");
+        assert_eq!(ssh.name, "terax");
+        assert_eq!(ssh.command, "/home/deploy/.cache/terax/terax-remote");
+        assert_eq!(ssh.args, vec!["mcp", "--socket", sock, "--token", "tok123"]);
+        assert!(ssh.env.is_empty());
+
+        // Without an absolute path (unexpanded tilde), SSH spec is rejected.
+        assert!(build_ssh_mcp_spec("~/.cache/terax/terax-remote", None, sock, "tok123").is_none());
+    }
+
+    #[test]
+    fn remote_command_with_cleanup_removes_socket_on_exit() {
+        let sock = "/tmp/terax-ctl-0123456789abcdef.sock";
+        let posix = remote_command_with_socket_cleanup(
+            "/bin/bash",
+            Some("/srv/app"),
+            &[],
+            &argv(&["opencode", "acp"]),
+            Some(sock),
+        )
+        .unwrap();
+        assert!(posix.contains("trap "));
+        assert!(posix.contains("rm -f /tmp/terax-ctl-0123456789abcdef.sock"));
+        assert!(!posix.contains("exec opencode"));
+
+        let fish = remote_command_with_socket_cleanup(
+            "/usr/bin/fish",
+            Some("/srv/app"),
+            &[],
+            &argv(&["opencode", "acp"]),
+            Some(sock),
+        )
+        .unwrap();
+        assert!(fish.contains("rm -f /tmp/terax-ctl-0123456789abcdef.sock"));
+        assert!(fish.contains("exit $__rc"));
+
+        assert!(remote_command_with_socket_cleanup(
+            "/bin/bash",
+            None,
+            &[],
+            &argv(&["opencode"]),
+            Some("/tmp/bad;rm.sock"),
+        )
+        .is_err());
     }
 }

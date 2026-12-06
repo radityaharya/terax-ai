@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clearAgentBridgeActivity,
   isAgentActivePty,
+  markAgentBridgeActivity,
   phaseForSignal,
   tabAgentStatus,
   useAgentActivityStore,
@@ -76,7 +78,16 @@ describe("tabAgentStatus", () => {
 });
 
 describe("useAgentActivityStore", () => {
-  beforeEach(() => useAgentActivityStore.setState({ phases: {}, agents: {} }));
+  beforeEach(() =>
+    useAgentActivityStore.setState({
+      phases: {},
+      agents: {},
+      bridgeActivity: {},
+    }),
+  );
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("keeps a stable reference when the phase is unchanged", () => {
     const { setPhase } = useAgentActivityStore.getState();
@@ -115,5 +126,34 @@ describe("useAgentActivityStore", () => {
       state: "idle",
       agent: "gemini",
     });
+  });
+
+  it("tracks transient bridge activity per leaf and auto-clears after ttl", async () => {
+    vi.useFakeTimers();
+    markAgentBridgeActivity(12, "Agent typing...", 1000, 77);
+
+    let state = useAgentActivityStore.getState();
+    expect(state.bridgeActivity[12]).toBe("Agent typing...");
+    expect(state.phases[77]).toBe("working");
+    expect(state.agents[77]).toBe("terax");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    state = useAgentActivityStore.getState();
+    expect(state.bridgeActivity[12]).toBeUndefined();
+    expect(state.phases[77]).toBeUndefined();
+  });
+
+  it("does not clobber an existing pty agent when marking bridge activity", () => {
+    const { setPhase, setAgent } = useAgentActivityStore.getState();
+    setPhase(55, "working");
+    setAgent(55, "claude");
+
+    markAgentBridgeActivity(15, "Agent typing...", 1000, 55);
+    clearAgentBridgeActivity(15);
+
+    const state = useAgentActivityStore.getState();
+    expect(state.bridgeActivity[15]).toBeUndefined();
+    expect(state.phases[55]).toBe("working");
+    expect(state.agents[55]).toBe("claude");
   });
 });

@@ -26,6 +26,7 @@ static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 enum Action {
     Help,
     Version,
+    Mcp,
     Request { method: &'static str, params: Value },
 }
 
@@ -85,6 +86,7 @@ fn run(args: Vec<OsString>) -> Result<(), CliError> {
             println!("terax {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
+        Action::Mcp => run_mcp(),
         Action::Request { method, params } => {
             let endpoint = load_endpoint()?;
             let caller = env::var("TERAX_PANE_ID")
@@ -135,6 +137,7 @@ fn parse_args(mut args: Vec<OsString>) -> Result<Config, CliError> {
         Some("ping") => request_without_params(args, METHOD_PING)?,
         Some("capabilities") => request_without_params(args, METHOD_CAPABILITIES)?,
         Some("identify") => request_without_params(args, METHOD_IDENTIFY)?,
+        Some("mcp") => no_extra_args(args, Action::Mcp)?,
         Some("open") => parse_open(args)?,
         Some("--") => {
             args.insert(0, command);
@@ -544,9 +547,47 @@ fn print_result(method: &str, result: Value, as_json: bool) {
 fn print_help() {
     println!(
         "Terax command line interface\n\n\
-Usage:\n  terax <file> [--line <n>] [--no-focus] [--json]\n  terax open <file> [--line <n>] [--no-focus] [--json]\n  terax ping [--json]\n  terax capabilities [--json]\n  terax identify [--json]\n  terax --version\n\n\
+Usage:\n  terax <file> [--line <n>] [--no-focus] [--json]\n  terax open <file> [--line <n>] [--no-focus] [--json]\n  terax ping [--json]\n  terax capabilities [--json]\n  terax identify [--json]\n  terax mcp\n  terax --version\n\n\
 The app must be running. Commands launched in a Terax pane target that pane's space."
     );
+}
+
+struct LocalControlTransport;
+
+impl terax_mcp::ControlTransport for LocalControlTransport {
+    fn call(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, terax_mcp::ControlCallError> {
+        let endpoint = load_endpoint()
+            .map_err(|err| terax_mcp::ControlCallError::new(err.code, err.message))?;
+        let address = parse_loopback_address(&endpoint.address)
+            .map_err(|err| terax_mcp::ControlCallError::new(err.code, err.message))?;
+        let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).map_err(|error| {
+            terax_mcp::ControlCallError::new(
+                "app_unavailable",
+                format!("could not connect to Terax: {error}"),
+            )
+        })?;
+        stream.set_read_timeout(Some(timeout)).ok();
+        stream.set_write_timeout(Some(IO_TIMEOUT)).ok();
+        let request = terax_mcp::wire::build_request(endpoint.token, method, params);
+        terax_mcp::wire::exchange(&mut stream, &request)
+    }
+}
+
+fn run_mcp() -> Result<(), CliError> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    terax_mcp::serve_stdio(
+        BufReader::new(stdin.lock()),
+        stdout.lock(),
+        &LocalControlTransport,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .map_err(io_error)
 }
 
 #[cfg(test)]
@@ -569,6 +610,14 @@ mod tests {
                 params: json!({}),
             }
         );
+    }
+
+    #[test]
+    fn parses_mcp_command_and_rejects_extra_args() {
+        let config = parse_args(args(&["mcp"])).expect("parse mcp");
+        assert_eq!(config.action, Action::Mcp);
+        let error = parse_args(args(&["mcp", "--wat"])).expect_err("reject extra mcp args");
+        assert_eq!(error.exit, EXIT_USAGE);
     }
 
     #[test]

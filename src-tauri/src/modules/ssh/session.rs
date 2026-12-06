@@ -504,6 +504,29 @@ pub fn rpc_args(host: &SshHost, remote_cmd: &str) -> Vec<String> {
     args
 }
 
+/// Args for an RPC/ACP channel that reverse-forwards a remote Unix socket to
+/// the local loopback control server (`-R <remote_socket>:127.0.0.1:<port>`).
+/// `StreamLocalBindUnlink=yes` clears any stale socket path on bind and
+/// `ExitOnForwardFailure=yes` surfaces forward errors immediately.
+pub fn rpc_args_with_reverse_forward(
+    host: &SshHost,
+    remote_socket: &str,
+    local_port: u16,
+    remote_cmd: &str,
+) -> Vec<String> {
+    let mut args = base_args(host, true);
+    args.push("-T".to_string());
+    args.push("-o".to_string());
+    args.push("StreamLocalBindUnlink=yes".to_string());
+    args.push("-o".to_string());
+    args.push("ExitOnForwardFailure=yes".to_string());
+    args.push("-R".to_string());
+    args.push(format!("{remote_socket}:127.0.0.1:{local_port}"));
+    args.push(target(host));
+    args.push(remote_cmd.to_string());
+    args
+}
+
 pub fn auth_hint_for_ui(hint: &AuthHint) -> &'static str {
     match hint {
         AuthHint::PublicKeyDenied => "key",
@@ -564,5 +587,51 @@ mod tests {
     fn last_marker_of_a_kind_wins() {
         let out = "TERAX_HOME:/first\nTERAX_HOME:/second\n";
         assert_eq!(parse_remote_facts(out).home, "/second");
+    }
+
+    #[test]
+    fn reverse_forward_args_place_options_before_target_and_command() {
+        let host = SshHost {
+            id: "prod".into(),
+            alias: "prod".into(),
+            user: "deploy".into(),
+            hostname: "example.com".into(),
+            port: 2222,
+            identity_file: Some("/home/me/.ssh/id_ed25519".into()),
+            remote_root: None,
+            bound_space_id: None,
+            color: None,
+            agent_forward: false,
+            iroh_endpoint_id: None,
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let args = rpc_args_with_reverse_forward(
+            &host,
+            "/tmp/terax-ctl-0123456789abcdef.sock",
+            45678,
+            "/bin/bash -lc 'exec agent'",
+        );
+        let target_pos = args
+            .iter()
+            .position(|a| a == "deploy@example.com")
+            .expect("target present");
+        let cmd_pos = args
+            .iter()
+            .position(|a| a == "/bin/bash -lc 'exec agent'")
+            .expect("cmd present");
+        assert_eq!(cmd_pos, target_pos + 1);
+        assert_eq!(cmd_pos, args.len() - 1);
+
+        let r_pos = args.iter().position(|a| a == "-R").expect("-R present");
+        assert!(r_pos < target_pos);
+        assert_eq!(
+            args[r_pos + 1],
+            "/tmp/terax-ctl-0123456789abcdef.sock:127.0.0.1:45678"
+        );
+        assert!(args.windows(2).any(|w| w == ["-o", "StreamLocalBindUnlink=yes"]));
+        assert!(args.windows(2).any(|w| w == ["-o", "ExitOnForwardFailure=yes"]));
+        assert!(args.windows(2).any(|w| w == ["-o", "BatchMode=yes"]));
+        assert!(args.contains(&"-T".to_string()));
     }
 }

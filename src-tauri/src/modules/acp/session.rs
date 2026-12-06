@@ -12,7 +12,7 @@ use shared_child::SharedChild;
 use tauri::ipc::{Channel, Response};
 use tauri::Manager;
 
-use super::target::{exit_reason, Location};
+use super::target::{exit_reason, AcpMcpServerSpec, Location};
 
 const READ_BUF: usize = 32 * 1024;
 const STDERR_LINE_CAP: usize = 512;
@@ -44,11 +44,16 @@ pub struct AcpSession {
     child: Arc<SharedChild>,
     stdin: Mutex<Option<ChildStdin>>,
     window: String,
+    mcp: Option<super::SessionMcp>,
 }
 
 impl AcpSession {
     pub fn owned_by(&self, window: &str) -> bool {
         self.window == window
+    }
+
+    pub fn mcp_spec(&self) -> Option<AcpMcpServerSpec> {
+        self.mcp.as_ref().map(|m| m.spec.clone())
     }
 
     pub fn write(&self, bytes: &[u8]) -> Result<(), String> {
@@ -86,6 +91,7 @@ pub struct LaunchPlan<'a> {
     pub cwd: Option<&'a Path>,
     pub location: Location,
     pub command_label: String,
+    pub mcp: Option<super::SessionMcp>,
 }
 
 pub fn spawn(
@@ -152,6 +158,7 @@ pub fn spawn(
         child: child.clone(),
         stdin: Mutex::new(Some(stdin)),
         window,
+        mcp: plan.mcp,
     });
 
     let got_output = Arc::new(AtomicBool::new(false));
@@ -274,6 +281,7 @@ mod tests {
             child,
             stdin: Mutex::new(stdin),
             window: "main".into(),
+            mcp: None,
         };
         session.kill();
         assert!(session.write(b"{}\n").is_err());
@@ -288,6 +296,7 @@ mod tests {
             stdin: Mutex::new(child.take_stdin()),
             child,
             window: "main".into(),
+            mcp: None,
         };
         assert!(session.owned_by("main"));
         assert!(!session.owned_by("settings"));

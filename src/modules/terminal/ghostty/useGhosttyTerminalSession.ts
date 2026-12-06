@@ -1,4 +1,5 @@
 import type { WorkspaceEnv } from "@/modules/workspace";
+import type { GhosttyTerminalEvent } from "@terax/ghostty-core/protocol";
 import { loadSessionRenderer } from "@/modules/terminal/ghostty/loadSessionRenderer";
 import {
   ensureGhosttyBlocks,
@@ -94,6 +95,9 @@ type GhosttySession = {
   startupError: string | null;
   rendererError: string | null;
   shellExited: boolean;
+  shellIntegrated: boolean;
+  commandRunning: boolean;
+  lastExitCode: number | null;
   disposed: boolean;
   /** True while `openPty` is in flight (spawning the shell / SSH
    *  handshake). The terminal surface mounts and accepts input before
@@ -119,7 +123,30 @@ type GhosttyStartupTimings = {
   firstPromptMs: number | null;
 };
 
+export type GhosttyBufferSnapshot = {
+  text: string;
+  screen: string;
+  cursor: { row: number; col: number } | null;
+  rows: number;
+  cols: number;
+  historyLines: number;
+  cursorLine: number | null;
+  running: boolean;
+  exitCode: number | null;
+  shellIntegrated: boolean;
+};
+
+export type GhosttyCommandStatus = {
+  running: boolean;
+  exitCode: number | null;
+  shellIntegrated: boolean;
+};
+
+export type GhosttyLeafEventListener = (event: GhosttyTerminalEvent) => void;
+
 const sessions = new Map<number, GhosttySession>();
+const leafEventListeners = new Map<number, Set<GhosttyLeafEventListener>>();
+const leafOutputListeners = new Map<number, Set<() => void>>();
 const textEncoder = new TextEncoder();
 const oscClipboard = new LatestClipboardWrite(writeTerminalClipboard);
 
@@ -444,6 +471,129 @@ export function ghosttyLeafIdForPty(ptyId: number): number | null {
   return null;
 }
 
+export function ghosttyReadBufferForLeaf(
+  leafId: number,
+  mode: "screen" | "scrollback",
+  maxLines: number,
+): GhosttyBufferSnapshot | null {
+  const session = sessions.get(leafId);
+  const model = session?.model;
+  if (!session || !model || session.disposed || model.isDisposed?.()) {
+    return null;
+  }
+  const rows = model.rows;
+  const cols = model.cols;
+  const { history } = model.scrollPosition();
+  const screen =
+    rows > 0
+      ? model.readTextRange
+        ? model.readTextRange(history, history + rows - 1).trimEnd()
+        : model.readText(rows)
+      : "";
+  const text = mode === "scrollback" ? model.readText(maxLines) : screen;
+  const rawCursor = model.cursor();
+  const cursor = { row: rawCursor.y, col: rawCursor.x };
+  return {
+    text,
+    screen,
+    cursor,
+    rows,
+    cols,
+    historyLines: history,
+    cursorLine: model.bufferCursorLine?.() ?? null,
+    running: session.commandRunning,
+    exitCode: session.lastExitCode,
+    shellIntegrated: session.shellIntegrated,
+  };
+}
+
+export function ghosttyReadRangeForLeaf(
+  leafId: number,
+  startLine: number,
+  endLine: number,
+  startCol?: number,
+  endCol?: number,
+): string | null {
+  const session = sessions.get(leafId);
+  const model = session?.model;
+  if (!session || !model || session.disposed || model.isDisposed?.()) {
+    return null;
+  }
+  return model.readTextRange?.(startLine, endLine, startCol, endCol) ?? null;
+}
+
+export function ghosttySemanticMarkerPosition(
+  leafId: number,
+  marker: number,
+): { line: number; col: number } | null {
+  const session = sessions.get(leafId);
+  const model = session?.model;
+  if (!session || !model || session.disposed || model.isDisposed?.()) {
+    return null;
+  }
+  const line = model.semanticMarkerLine?.(marker);
+  if (line == null) return null;
+  const col = model.semanticMarkerColumn?.(marker) ?? 0;
+  return { line, col };
+}
+
+export function ghosttyBufferCursorLineForLeaf(leafId: number): number | null {
+  const session = sessions.get(leafId);
+  const model = session?.model;
+  if (!session || !model || session.disposed || model.isDisposed?.()) {
+    return null;
+  }
+  return model.bufferCursorLine?.() ?? null;
+}
+
+export function ghosttyCommandStatusForLeaf(
+  leafId: number,
+): GhosttyCommandStatus | null {
+  const session = sessions.get(leafId);
+  if (!session || session.disposed) return null;
+  return {
+    running: session.commandRunning,
+    exitCode: session.lastExitCode,
+    shellIntegrated: session.shellIntegrated,
+  };
+}
+
+export function subscribeGhosttyLeafEvents(
+  leafId: number,
+  listener: GhosttyLeafEventListener,
+): () => void {
+  let set = leafEventListeners.get(leafId);
+  if (!set) {
+    set = new Set();
+    leafEventListeners.set(leafId, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = leafEventListeners.get(leafId);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) leafEventListeners.delete(leafId);
+  };
+}
+
+export function subscribeGhosttyLeafOutput(
+  leafId: number,
+  listener: () => void,
+): () => void {
+  let set = leafOutputListeners.get(leafId);
+  if (!set) {
+    set = new Set();
+    leafOutputListeners.set(leafId, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = leafOutputListeners.get(leafId);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) leafOutputListeners.delete(leafId);
+  };
+}
+
 export async function ghosttyLeafHasForegroundProcess(
   leafId: number,
 ): Promise<boolean> {
@@ -476,6 +626,8 @@ export function disposeGhosttySession(leafId: number): boolean {
   session.writer.dispose();
   void session.pty?.close();
   session.pty = null;
+  leafEventListeners.delete(leafId);
+  leafOutputListeners.delete(leafId);
   sessions.delete(leafId);
   return true;
 }
@@ -502,6 +654,9 @@ async function respawnGhosttySession(
   await session.pty?.close();
   session.pty = null;
   session.shellExited = false;
+  session.shellIntegrated = false;
+  session.commandRunning = false;
+  session.lastExitCode = null;
   session.lastCwd = null;
   session.initialCwd = cwd ?? session.initialCwd;
   session.startupError = null;
@@ -630,6 +785,9 @@ function ensureSession(
     startupError: null,
     rendererError: null,
     shellExited: false,
+    shellIntegrated: false,
+    commandRunning: false,
+    lastExitCode: null,
     disposed: false,
     connecting: false,
     generation: 0,
@@ -751,11 +909,34 @@ async function initializeSessionGeneration(
     },
     onReply: (bytes) => session.writer.enqueue(bytes),
     onEvent: (event) => {
+      if (event.type === "prompt-start") {
+        session.shellIntegrated = true;
+        session.commandRunning = false;
+      } else if (event.type === "prompt-end") {
+        session.shellIntegrated = true;
+      } else if (event.type === "end-of-input") {
+        session.shellIntegrated = true;
+        session.commandRunning = true;
+      } else if (event.type === "end-of-command") {
+        session.shellIntegrated = true;
+        session.commandRunning = false;
+        session.lastExitCode = event.exitCode;
+      }
       semanticEvents.handle(event);
       ghosttyBlocks(session.leafId)?.controller?.handle(
         event,
         session.lastCwd ?? session.initialCwd ?? "",
       );
+      const listeners = leafEventListeners.get(session.leafId);
+      if (listeners) {
+        for (const listener of listeners) {
+          try {
+            listener(event);
+          } catch (error) {
+            console.error("[terax] Ghostty leaf event listener failed:", error);
+          }
+        }
+      }
     },
   });
   if (session.disposed || generation !== session.generation) {
@@ -895,6 +1076,19 @@ async function initializeSessionGeneration(
             mark("firstOutputMs");
             model.write(bytes);
             ghosttyBlocks(session.leafId)?.changed();
+            const listeners = leafOutputListeners.get(session.leafId);
+            if (listeners) {
+              for (const listener of listeners) {
+                try {
+                  listener();
+                } catch (error) {
+                  console.error(
+                    "[terax] Ghostty leaf output listener failed:",
+                    error,
+                  );
+                }
+              }
+            }
           }
         },
         onExit: (code) => {

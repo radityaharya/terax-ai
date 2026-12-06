@@ -76,13 +76,40 @@ pub const METHOD_PING: &str = "ping";
 pub const METHOD_CAPABILITIES: &str = "capabilities";
 pub const METHOD_IDENTIFY: &str = "identify";
 pub const METHOD_OPEN: &str = "open";
+pub const METHOD_TERMINAL_LIST: &str = "terminal_list";
+pub const METHOD_TERMINAL_READ: &str = "terminal_read";
+pub const METHOD_TERMINAL_WRITE: &str = "terminal_write";
+pub const METHOD_TERMINAL_KEY: &str = "terminal_key";
+pub const METHOD_TERMINAL_RUN: &str = "terminal_run";
+pub const METHOD_TERMINAL_WAIT: &str = "terminal_wait";
+pub const METHOD_TERMINAL_OPEN: &str = "terminal_open";
 pub const SERVER_RESPONSE_ID: &str = "server";
 pub const METHODS: &[&str] = &[
     METHOD_PING,
     METHOD_CAPABILITIES,
     METHOD_IDENTIFY,
     METHOD_OPEN,
+    METHOD_TERMINAL_LIST,
+    METHOD_TERMINAL_READ,
+    METHOD_TERMINAL_WRITE,
+    METHOD_TERMINAL_KEY,
+    METHOD_TERMINAL_RUN,
+    METHOD_TERMINAL_WAIT,
+    METHOD_TERMINAL_OPEN,
 ];
+
+pub const MAX_TERMINAL_READ_LINES: u32 = 2_000;
+pub const MAX_TERMINAL_WRITE_BYTES: usize = 32 * 1024;
+pub const MAX_TERMINAL_KEYS: usize = 64;
+pub const MAX_TERMINAL_KEY_BYTES: usize = 32;
+pub const MAX_TERMINAL_COMMAND_BYTES: usize = 16 * 1024;
+pub const MAX_TERMINAL_PATTERN_BYTES: usize = 512;
+pub const MAX_TERMINAL_TIMEOUT_MS: u64 = 600_000;
+pub const DEFAULT_TERMINAL_RUN_TIMEOUT_MS: u64 = 30_000;
+pub const DEFAULT_TERMINAL_WAIT_TIMEOUT_MS: u64 = 30_000;
+pub const MAX_TERMINAL_CWD_BYTES: usize = 4 * 1024;
+pub const MAX_TERMINAL_HOST_BYTES: usize = 256;
+pub const MAX_TERMINAL_TITLE_BYTES: usize = 256;
 
 pub const REMOTE_METHOD_FS_READ_DIR: &str = "fs_read_dir";
 pub const REMOTE_METHOD_FS_READ_FILE: &str = "fs_read_file";
@@ -559,6 +586,203 @@ fn default_focus() -> bool {
     true
 }
 
+fn deserialize_terminal_id<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct TerminalIdVisitor;
+
+    impl serde::de::Visitor<'_> for TerminalIdVisitor {
+        type Value = u32;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.write_str("a positive integer or numeric string terminal_id")
+        }
+
+        fn visit_u64<E>(self, value: u64) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            u32::try_from(value).map_err(|_| E::custom("terminal_id is out of u32 range"))
+        }
+
+        fn visit_str<E>(self, value: &str) -> Result<Self::Value, E>
+        where
+            E: serde::de::Error,
+        {
+            if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(E::custom("terminal_id string must contain ASCII digits"));
+            }
+            value
+                .parse::<u32>()
+                .map_err(|_| E::custom("terminal_id is out of u32 range"))
+        }
+    }
+
+    deserializer.deserialize_any(TerminalIdVisitor)
+}
+
+fn deserialize_optional_terminal_id<'de, D>(deserializer: D) -> Result<Option<u32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    struct Wrapper(#[serde(deserialize_with = "deserialize_terminal_id")] u32);
+
+    Option::<Wrapper>::deserialize(deserializer).map(|value| value.map(|wrapper| wrapper.0))
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalKind {
+    Local,
+    Ssh,
+    Wsl,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalReadMode {
+    #[default]
+    Screen,
+    Scrollback,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct TerminalListParams {}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalInfo {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    pub tab_id: u32,
+    pub title: String,
+    pub cwd: Option<String>,
+    pub host: Option<String>,
+    pub kind: TerminalKind,
+    pub focused: bool,
+    pub running: bool,
+    pub private: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct TerminalListResult {
+    pub terminals: Vec<TerminalInfo>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalReadParams {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<TerminalReadMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_offset: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TerminalCursorPosition {
+    pub row: u32,
+    pub col: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalReadResult {
+    pub text: String,
+    pub offset: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<TerminalCursorPosition>,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalWriteParams {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    pub text: String,
+    #[serde(default)]
+    pub submit: bool,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TerminalWriteResult {
+    pub written: usize,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalKeyParams {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    pub keys: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TerminalKeyResult {}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalRunParams {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_optional_terminal_id"
+    )]
+    pub terminal_id: Option<u32>,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalRunResult {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    pub output: String,
+    pub exit_code: Option<i32>,
+    pub timed_out: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalWaitParams {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct TerminalWaitResult {
+    pub matched: bool,
+    pub text: String,
+    pub timed_out: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+pub struct TerminalOpenParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct TerminalOpenResult {
+    #[serde(deserialize_with = "deserialize_terminal_id")]
+    pub terminal_id: u32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,7 +853,210 @@ mod tests {
 
     #[test]
     fn methods_catalog_matches_the_wire_literals() {
-        assert_eq!(METHODS, &["ping", "capabilities", "identify", "open"]);
+        assert_eq!(
+            METHODS,
+            &[
+                "ping",
+                "capabilities",
+                "identify",
+                "open",
+                "terminal_list",
+                "terminal_read",
+                "terminal_write",
+                "terminal_key",
+                "terminal_run",
+                "terminal_wait",
+                "terminal_open",
+            ]
+        );
+    }
+
+    #[test]
+    fn terminal_list_round_trips() {
+        let params: TerminalListParams = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(params, TerminalListParams {});
+
+        let result = TerminalListResult {
+            terminals: vec![TerminalInfo {
+                terminal_id: 2,
+                tab_id: 1,
+                title: "shell".into(),
+                cwd: Some("/workspace".into()),
+                host: Some("prod".into()),
+                kind: TerminalKind::Ssh,
+                focused: true,
+                running: false,
+                private: false,
+            }],
+        };
+        let value = serde_json::to_value(&result).unwrap();
+        assert_eq!(
+            value,
+            json!({
+                "terminals": [{
+                    "terminal_id": 2,
+                    "tab_id": 1,
+                    "title": "shell",
+                    "cwd": "/workspace",
+                    "host": "prod",
+                    "kind": "ssh",
+                    "focused": true,
+                    "running": false,
+                    "private": false,
+                }]
+            })
+        );
+        let back: TerminalListResult = serde_json::from_value(value).unwrap();
+        assert_eq!(back, result);
+    }
+
+    #[test]
+    fn terminal_read_round_trips_and_accepts_string_terminal_id() {
+        let from_str: TerminalReadParams = serde_json::from_value(json!({
+            "terminal_id": "42",
+            "mode": "scrollback",
+            "lines": 200,
+            "since_offset": 100
+        }))
+        .unwrap();
+        assert_eq!(
+            from_str,
+            TerminalReadParams {
+                terminal_id: 42,
+                mode: Some(TerminalReadMode::Scrollback),
+                lines: Some(200),
+                since_offset: Some(100),
+            }
+        );
+
+        let minimal: TerminalReadParams =
+            serde_json::from_value(json!({ "terminal_id": 7 })).unwrap();
+        assert_eq!(serde_json::to_value(&minimal).unwrap(), json!({ "terminal_id": 7 }));
+
+        let result = TerminalReadResult {
+            text: "hello".into(),
+            offset: 12,
+            cursor: Some(TerminalCursorPosition { row: 3, col: 5 }),
+            running: false,
+            exit_code: Some(0),
+        };
+        let value = serde_json::to_value(&result).unwrap();
+        let back: TerminalReadResult = serde_json::from_value(value).unwrap();
+        assert_eq!(back, result);
+    }
+
+    #[test]
+    fn terminal_write_and_key_round_trip() {
+        let write_params: TerminalWriteParams = serde_json::from_value(json!({
+            "terminal_id": "5",
+            "text": "ls -la"
+        }))
+        .unwrap();
+        assert!(!write_params.submit);
+        assert_eq!(write_params.terminal_id, 5);
+
+        let write_result = TerminalWriteResult { written: 6 };
+        assert_eq!(
+            serde_json::from_value::<TerminalWriteResult>(
+                serde_json::to_value(write_result).unwrap()
+            )
+            .unwrap(),
+            write_result
+        );
+
+        let key_params = TerminalKeyParams {
+            terminal_id: 5,
+            keys: vec!["ctrl+c".into(), "enter".into()],
+        };
+        assert_eq!(
+            serde_json::from_value::<TerminalKeyParams>(
+                serde_json::to_value(&key_params).unwrap()
+            )
+            .unwrap(),
+            key_params
+        );
+        assert_eq!(
+            serde_json::to_value(TerminalKeyResult::default()).unwrap(),
+            json!({})
+        );
+    }
+
+    #[test]
+    fn terminal_run_wait_and_open_round_trip() {
+        let run_params: TerminalRunParams = serde_json::from_value(json!({
+            "terminal_id": "9",
+            "command": "echo hi",
+            "timeout_ms": 5000,
+            "cwd": "/tmp"
+        }))
+        .unwrap();
+        assert_eq!(run_params.terminal_id, Some(9));
+        let run_result = TerminalRunResult {
+            terminal_id: 9,
+            output: "hi".into(),
+            exit_code: Some(0),
+            timed_out: false,
+        };
+        assert_eq!(
+            serde_json::from_value::<TerminalRunResult>(
+                serde_json::to_value(&run_result).unwrap()
+            )
+            .unwrap(),
+            run_result
+        );
+
+        let wait_params: TerminalWaitParams = serde_json::from_value(json!({
+            "terminal_id": 9,
+            "pattern": "ready",
+            "idle_ms": 500,
+            "timeout_ms": 10000
+        }))
+        .unwrap();
+        assert_eq!(wait_params.pattern.as_deref(), Some("ready"));
+        let wait_result = TerminalWaitResult {
+            matched: true,
+            text: "server ready".into(),
+            timed_out: false,
+        };
+        assert_eq!(
+            serde_json::from_value::<TerminalWaitResult>(
+                serde_json::to_value(&wait_result).unwrap()
+            )
+            .unwrap(),
+            wait_result
+        );
+
+        let open_params: TerminalOpenParams = serde_json::from_value(json!({
+            "host": "prod",
+            "cwd": "/srv/app",
+            "title": "deploy"
+        }))
+        .unwrap();
+        assert_eq!(open_params.host.as_deref(), Some("prod"));
+        let open_result = TerminalOpenResult { terminal_id: 14 };
+        assert_eq!(
+            serde_json::from_value::<TerminalOpenResult>(
+                serde_json::to_value(open_result).unwrap()
+            )
+            .unwrap(),
+            open_result
+        );
+    }
+
+    #[test]
+    fn terminal_id_deserializer_rejects_invalid_strings() {
+        assert!(serde_json::from_value::<TerminalReadParams>(json!({
+            "terminal_id": ""
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<TerminalReadParams>(json!({
+            "terminal_id": "-1"
+        }))
+        .is_err());
+        assert!(serde_json::from_value::<TerminalReadParams>(json!({
+            "terminal_id": "abc"
+        }))
+        .is_err());
     }
 
     #[test]

@@ -29,6 +29,7 @@ use terax_core::workspace::{WorkspaceEnv, WorkspaceRegistry};
 mod auth;
 mod docker;
 mod iroh_fallback;
+mod mcp;
 
 /// One background-handle namespace: an isolated handle map plus its own
 /// counter, so two follows in different lanes never share handle ids.
@@ -104,6 +105,10 @@ fn main() {
         );
         return;
     }
+    if args.get(1).map(String::as_str) == Some("mcp") {
+        mcp::run_from_args(&args[2..]);
+        return;
+    }
     let mut root: Option<String> = None;
     let mut token: Option<String> = None;
     let mut iter = args.iter().skip(1).peekable();
@@ -136,8 +141,10 @@ fn main() {
     if !serve {
         eprintln!("Usage: terax-remote serve --root <path> --token <hex>");
         eprintln!("       terax-remote iroh-serve --root <path>");
+        eprintln!("       terax-remote mcp [--socket <path>] [--token <hex>]");
         eprintln!("Serves Terax remote requests on stdin/stdout (newline-delimited JSON),");
-        eprintln!("or as a detached iroh P2P fallback daemon.");
+        eprintln!("acts as an MCP stdio server over a forwarded control UNIX socket,");
+        eprintln!("or runs as a detached iroh P2P fallback daemon.");
         std::process::exit(2);
     }
     let root = root.unwrap_or_else(|| {

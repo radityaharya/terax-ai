@@ -242,6 +242,27 @@ describe("AcpTurnMapper", () => {
       },
     ]);
   });
+
+  it("preserves ACP terminal content ids on tool inputs and outputs", () => {
+    const mapper = new AcpTurnMapper();
+    const chunks = mapper.applyUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-term",
+      title: "Run cargo test",
+      kind: "execute",
+      status: "in_progress",
+      content: [{ type: "terminal", terminalId: "terax-term-1" }],
+    });
+    expect(chunks).toHaveLength(1);
+    expect(chunks[0]).toMatchObject({
+      type: "tool-input-available",
+      toolCallId: "tc-term",
+      input: {
+        __acp: true,
+        terminalIds: ["terax-term-1"],
+      },
+    });
+  });
 });
 
 describe("ACP error formatting", () => {

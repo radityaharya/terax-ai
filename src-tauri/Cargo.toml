@@ -8,8 +8,8 @@ edition = "2021"
 default-run = "terax"
 
 [workspace]
-members = ["crates/terax-cli", "crates/terax-control-protocol", "crates/terax-core", "crates/terax-remote"]
-default-members = [".", "crates/terax-cli", "crates/terax-control-protocol"]
+members = ["crates/terax-cli", "crates/terax-control-protocol", "crates/terax-core", "crates/terax-mcp", "crates/terax-remote"]
+default-members = [".", "crates/terax-cli", "crates/terax-control-protocol", "crates/terax-mcp"]
 resolver = "2"
 
 [workspace.package]

@@ -14,8 +14,13 @@ type AgentActivityStore = {
   // pty -> agent name, learned from the `started` signal and kept until exit so
   // the tab can show that agent's brand icon while it runs.
   agents: Record<number, string>;
+  // leafId -> short status label while an external/ACP agent is driving a pane
+  // via the control bridge.
+  bridgeActivity: Record<number, string>;
   setPhase: (id: number, phase: AgentPhase) => void;
   setAgent: (id: number, agent: string) => void;
+  setBridgeActivity: (leafId: number, label: string) => void;
+  clearBridgeActivity: (leafId: number) => void;
   acknowledgeAttention: (ids: readonly number[]) => void;
   clear: (id: number) => void;
 };
@@ -23,6 +28,7 @@ type AgentActivityStore = {
 export const useAgentActivityStore = create<AgentActivityStore>((set) => ({
   phases: {},
   agents: {},
+  bridgeActivity: {},
   setPhase: (id, phase) =>
     set((s) => {
       if (s.phases[id] === phase) return s;
@@ -32,6 +38,18 @@ export const useAgentActivityStore = create<AgentActivityStore>((set) => ({
     set((s) => {
       if (s.agents[id] === agent) return s;
       return { agents: { ...s.agents, [id]: agent } };
+    }),
+  setBridgeActivity: (leafId, label) =>
+    set((s) => {
+      if (s.bridgeActivity[leafId] === label) return s;
+      return { bridgeActivity: { ...s.bridgeActivity, [leafId]: label } };
+    }),
+  clearBridgeActivity: (leafId) =>
+    set((s) => {
+      if (!(leafId in s.bridgeActivity)) return s;
+      const bridgeActivity = { ...s.bridgeActivity };
+      delete bridgeActivity[leafId];
+      return { bridgeActivity };
     }),
   acknowledgeAttention: (ids) =>
     set((s) => {
@@ -55,13 +73,58 @@ export const useAgentActivityStore = create<AgentActivityStore>((set) => ({
 }));
 
 const FINISHED_TTL_MS = 6000;
+const BRIDGE_ACTIVITY_TTL_MS = 3500;
 const finishedTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const bridgeTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const bridgeOwnedPtys = new Map<number, number>();
 
 function clearFinishedTimer(id: number): void {
   const t = finishedTimers.get(id);
   if (t) {
     clearTimeout(t);
     finishedTimers.delete(id);
+  }
+}
+
+function clearBridgeTimer(leafId: number): void {
+  const t = bridgeTimers.get(leafId);
+  if (t) {
+    clearTimeout(t);
+    bridgeTimers.delete(leafId);
+  }
+}
+
+export function markAgentBridgeActivity(
+  leafId: number,
+  label = "Agent",
+  ttlMs = BRIDGE_ACTIVITY_TTL_MS,
+  ptyId?: number | null,
+): void {
+  clearBridgeTimer(leafId);
+  const store = useAgentActivityStore.getState();
+  store.setBridgeActivity(leafId, label);
+  if (ptyId != null && !(ptyId in store.phases)) {
+    bridgeOwnedPtys.set(leafId, ptyId);
+    store.setAgent(ptyId, "terax");
+    store.setPhase(ptyId, "working");
+  }
+  bridgeTimers.set(
+    leafId,
+    setTimeout(() => {
+      bridgeTimers.delete(leafId);
+      clearAgentBridgeActivity(leafId);
+    }, Math.max(250, ttlMs)),
+  );
+}
+
+export function clearAgentBridgeActivity(leafId: number): void {
+  clearBridgeTimer(leafId);
+  const store = useAgentActivityStore.getState();
+  store.clearBridgeActivity(leafId);
+  const ownedPty = bridgeOwnedPtys.get(leafId);
+  if (ownedPty !== undefined) {
+    bridgeOwnedPtys.delete(leafId);
+    store.clear(ownedPty);
   }
 }
 
@@ -113,6 +176,9 @@ function applySignal(payload: AgentSignal): void {
   const { id, agent } = payload;
   const action = phaseForSignal(payload.kind);
   if (action === null) return;
+  for (const [leafId, ownedPty] of bridgeOwnedPtys) {
+    if (ownedPty === id) bridgeOwnedPtys.delete(leafId);
+  }
   clearFinishedTimer(id);
   const store = useAgentActivityStore.getState();
   if (action === "exited") {

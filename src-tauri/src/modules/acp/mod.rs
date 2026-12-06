@@ -18,11 +18,13 @@ use std::sync::{Arc, RwLock};
 use tauri::ipc::{Channel, Request, Response};
 use tauri::{Manager, WebviewWindow};
 
+use crate::modules::control::{ControlState, ScopedControlToken};
+use crate::modules::fs;
 use crate::modules::ipc_body::{bytes_of, JSON_FALLBACK_MAX_BYTES};
 use crate::modules::ssh::commands::SshShared;
 use crate::modules::workspace::{authorize_spawn_cwd, WorkspaceEnv, WorkspaceRegistry};
 use session::{AcpExit, AcpSession, LaunchPlan};
-use target::Location;
+use target::{AcpMcpServerSpec, Location};
 
 const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SESSIONS_PER_WINDOW: usize = 16;
@@ -100,10 +102,33 @@ struct Resolved {
     env: Vec<(String, String)>,
     cwd: Option<std::path::PathBuf>,
     location: Location,
+    mcp: Option<SessionMcp>,
+}
+
+/// The MCP spec handed to one agent session plus the scoped token guard that
+/// keeps its credential valid; dropping it (with the session) revokes access.
+pub struct SessionMcp {
+    pub spec: AcpMcpServerSpec,
+    pub _token: ScopedControlToken,
+}
+
+fn local_mcp_spec(control: &ControlState) -> Option<SessionMcp> {
+    let (addr, token, cli_path) = control.mcp_endpoint()?;
+    let cli = fs::to_canon(cli_path?);
+    let spec = target::build_local_mcp_spec(&cli, &addr, token.token())?;
+    Some(SessionMcp { spec, _token: token })
+}
+
+fn wsl_mcp_spec(control: &ControlState) -> Option<SessionMcp> {
+    let (addr, token, cli_path) = control.mcp_endpoint()?;
+    let cli = fs::to_canon(cli_path?);
+    let spec = target::build_wsl_mcp_spec(&cli, &addr, token.token())?;
+    Some(SessionMcp { spec, _token: token })
 }
 
 fn resolve_local(
     registry: &WorkspaceRegistry,
+    control: &ControlState,
     command: &str,
     args: Vec<String>,
     env: &HashMap<String, String>,
@@ -123,11 +148,13 @@ fn resolve_local(
         env: merged,
         cwd,
         location: Location::Local,
+        mcp: local_mcp_spec(control),
     })
 }
 
 fn resolve_ssh(
     shared: &SshShared,
+    control: &ControlState,
     host_id: &str,
     command: &str,
     args: &[String],
@@ -138,33 +165,114 @@ fn resolve_ssh(
     let alias = host.alias.clone();
     let cwd = cwd.map(target::validate_remote_cwd).transpose()?;
 
-    let cached = shared.session.get(host_id).login_shell;
-    let shell = match cached {
-        Some(shell) => shell,
-        None => {
-            let shell = crate::modules::ssh::session::ssh_login_shell(&host)
+    let cached = shared.session.get(host_id);
+    let (shell, remote_home, known_agent_version) = match (cached.login_shell, cached.home) {
+        (Some(shell), Some(home)) => (shell, Some(home), cached.agent_version),
+        _ => {
+            let facts = crate::modules::ssh::session::probe_remote_facts(&host)
                 .map_err(|e| target::connect_error_message(&alias, &e))?;
-            shared
-                .session
-                .update(host_id, |f| f.login_shell = Some(shell.clone()));
-            shell
+            let login_shell = if facts.login_shell.is_empty() {
+                "/bin/sh".to_string()
+            } else {
+                facts.login_shell.clone()
+            };
+            shared.session.update(host_id, |f| {
+                f.home = Some(facts.home.clone());
+                f.login_shell = Some(login_shell.clone());
+                f.agent_version = if facts.agent_version.is_empty() {
+                    None
+                } else {
+                    Some(facts.agent_version.clone())
+                };
+                f.agent_verified =
+                    terax_control_protocol::remote_agent_matches(&facts.agent_version);
+            });
+            (
+                login_shell,
+                Some(facts.home),
+                Some(facts.agent_version),
+            )
         }
     };
 
     let mut argv = vec![command.to_string()];
     argv.extend(args.iter().cloned());
-    let remote_cmd = target::remote_command(&shell, cwd.as_deref(), &target::sorted_env(env), &argv)?;
+    let sorted = target::sorted_env(env);
+
+    let ssh_mcp = control.mcp_endpoint().and_then(|(addr, token, _)| {
+        let port = match target::parse_control_port(&addr) {
+            Ok(port) => port,
+            Err(err) => {
+                log::warn!("acp ssh mcp skipped for {alias}: {err}");
+                return None;
+            }
+        };
+        let remote_bin = match crate::modules::ssh::commands::ensure_remote_agent_with(
+            &host,
+            Some(&shared.session),
+            known_agent_version.as_deref(),
+        ) {
+            Ok(path) => path,
+            Err(err) => {
+                log::warn!("acp ssh mcp skipped for {alias}: could not ensure remote agent: {err}");
+                return None;
+            }
+        };
+        let remote_socket = match target::generate_remote_control_socket() {
+            Ok(sock) => sock,
+            Err(err) => {
+                log::warn!("acp ssh mcp skipped for {alias}: {err}");
+                return None;
+            }
+        };
+        let spec = target::build_ssh_mcp_spec(
+            &remote_bin,
+            remote_home.as_deref(),
+            &remote_socket,
+            token.token(),
+        )?;
+        Some((remote_socket, port, SessionMcp { spec, _token: token }))
+    });
+
+    let (ssh_args, mcp) = match ssh_mcp {
+        Some((remote_socket, port, spec)) => {
+            let remote_cmd = target::remote_command_with_socket_cleanup(
+                &shell,
+                cwd.as_deref(),
+                &sorted,
+                &argv,
+                Some(&remote_socket),
+            )?;
+            let ssh_args = crate::modules::ssh::session::rpc_args_with_reverse_forward(
+                &host,
+                &remote_socket,
+                port,
+                &remote_cmd,
+            );
+            (ssh_args, Some(spec))
+        }
+        None => {
+            let remote_cmd = target::remote_command(&shell, cwd.as_deref(), &sorted, &argv)?;
+            (
+                crate::modules::ssh::session::rpc_args(&host, &remote_cmd),
+                None,
+            )
+        }
+    };
+
     Ok(Resolved {
         program: OsString::from(crate::modules::ssh::ssh_binary()),
-        args: crate::modules::ssh::session::rpc_args(&host, &remote_cmd),
+        args: ssh_args,
         env: Vec::new(),
         cwd: None,
         location: Location::Ssh { alias },
+        mcp,
     })
 }
 
 #[cfg(windows)]
 fn resolve_wsl(
+    control: &ControlState,
     distro: &str,
     command: &str,
     args: &[String],
@@ -188,11 +296,13 @@ fn resolve_wsl(
         location: Location::Wsl {
             distro: distro.to_string(),
         },
+        mcp: wsl_mcp_spec(control),
     })
 }
 
 #[cfg(not(windows))]
 fn resolve_wsl(
+    _control: &ControlState,
     _distro: &str,
     _command: &str,
     _args: &[String],
@@ -231,15 +341,22 @@ pub async fn acp_spawn(
     let session = tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<WorkspaceRegistry>();
         let ssh = app.state::<SshShared>();
+        let control = app.state::<ControlState>();
         let resolved = match &workspace {
             WorkspaceEnv::Local => {
-                resolve_local(&registry, command.trim(), args, &env, cwd.as_deref())?
+                resolve_local(&registry, &control, command.trim(), args, &env, cwd.as_deref())?
             }
-            WorkspaceEnv::Ssh { host_id } => {
-                resolve_ssh(&ssh, host_id, command.trim(), &args, &env, cwd.as_deref())?
-            }
+            WorkspaceEnv::Ssh { host_id } => resolve_ssh(
+                &ssh,
+                &control,
+                host_id,
+                command.trim(),
+                &args,
+                &env,
+                cwd.as_deref(),
+            )?,
             WorkspaceEnv::Wsl { distro } => {
-                resolve_wsl(distro, command.trim(), &args, &env, cwd.as_deref())?
+                resolve_wsl(&control, distro, command.trim(), &args, &env, cwd.as_deref())?
             }
         };
         let log_line = format!(
@@ -255,6 +372,7 @@ pub async fn acp_spawn(
             cwd: resolved.cwd.as_deref(),
             location: resolved.location,
             command_label,
+            mcp: resolved.mcp,
         };
         let session = session::spawn(id, app, label, plan, on_data, on_exit)?;
         log::info!("acp spawned id={id} {log_line}");
@@ -299,6 +417,28 @@ pub fn acp_kill(
     Ok(())
 }
 
+/// Returns the stdio MCP server spec for the Terax control bridge so the
+/// frontend can attach it to `session/new` `mcpServers`.
+/// For SSH sessions, pass `session_id` from `acp_spawn` so the returned
+/// `--socket` path matches the reverse forward established on that ssh process.
+#[tauri::command]
+pub fn acp_terax_mcp_spec(
+    window: WebviewWindow,
+    acp_state: tauri::State<'_, AcpState>,
+    control: tauri::State<'_, ControlState>,
+    workspace: Option<WorkspaceEnv>,
+    session_id: Option<u32>,
+) -> Result<Option<AcpMcpServerSpec>, String> {
+    // Credentials are minted per spawned session only; a free-standing spec
+    // would hold a token nothing ever revokes.
+    let _ = (control, workspace);
+    let Some(id) = session_id else {
+        return Ok(None);
+    };
+    let session = acp_state.get_owned(id, window.label())?;
+    Ok(session.mcp_spec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,8 +446,10 @@ mod tests {
     #[test]
     fn local_resolution_rejects_unknown_binaries_before_spawning() {
         let registry = WorkspaceRegistry::default();
+        let control = ControlState::default();
         let err = resolve_local(
             &registry,
+            &control,
             "terax-definitely-not-a-real-binary",
             vec![],
             &HashMap::new(),

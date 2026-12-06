@@ -3,16 +3,26 @@ import {
   clearGhosttySession,
   disposeGhosttySession,
   focusGhosttySession,
+  type GhosttyBufferSnapshot,
+  type GhosttyCommandStatus,
+  type GhosttyLeafEventListener,
+  ghosttyBufferCursorLineForLeaf,
+  ghosttyCommandStatusForLeaf,
+  ghosttyCwdForLeaf,
   ghosttyFocusedLeaf,
   ghosttyLeafHasForegroundProcess,
   ghosttyLeafIdForPty,
-  ghosttyCwdForLeaf,
   ghosttyPtyIdForLeaf,
+  ghosttyReadBufferForLeaf,
+  ghosttyReadRangeForLeaf,
   ghosttySelectionForLeaf,
+  ghosttySemanticMarkerPosition,
   hasGhosttySession,
   interruptGhosttySession,
   pasteIntoGhosttySession,
   submitToGhosttySession,
+  subscribeGhosttyLeafEvents,
+  subscribeGhosttyLeafOutput,
   whenGhosttySessionReady,
   writeToGhosttySession,
 } from "@/modules/terminal/ghostty/useGhosttyTerminalSession";
@@ -22,6 +32,12 @@ import {
   ghosttyBlocks,
 } from "@/modules/terminal/ghostty/ghosttyBlockSessions";
 export type { WatermarkState } from "@/modules/terminal/ghostty/ghosttyBlockSessions";
+export type {
+  GhosttyBufferSnapshot as LeafBufferSnapshot,
+  GhosttyCommandStatus as LeafCommandStatus,
+  GhosttyLeafEventListener as LeafEventListener,
+} from "@/modules/terminal/ghostty/useGhosttyTerminalSession";
+import { clearAgentBridgeActivity } from "@/modules/terminal/lib/agentActivity";
 import { forgetLeafPresentation } from "@/modules/terminal/lib/ptyPresentation";
 import type { WatermarkState } from "@/modules/terminal/ghostty/ghosttyBlockSessions";
 
@@ -40,12 +56,63 @@ export async function whenSessionReady(
   }
 }
 
+export function hasSession(leafId: number): boolean {
+  return hasGhosttySession(leafId);
+}
+
 export function writeToSession(leafId: number, data: string): boolean {
   return writeToGhosttySession(leafId, data);
 }
 
-export function submitToLeaf(leafId: number, text: string): void {
-  submitToGhosttySession(leafId, text);
+export function submitToLeaf(leafId: number, text: string): boolean {
+  return submitToGhosttySession(leafId, text);
+}
+
+export function readLeafBuffer(
+  leafId: number,
+  mode: "screen" | "scrollback" = "screen",
+  maxLines = 200,
+): GhosttyBufferSnapshot | null {
+  return ghosttyReadBufferForLeaf(leafId, mode, maxLines);
+}
+
+export function readLeafTextRange(
+  leafId: number,
+  startLine: number,
+  endLine: number,
+  startCol?: number,
+  endCol?: number,
+): string | null {
+  return ghosttyReadRangeForLeaf(leafId, startLine, endLine, startCol, endCol);
+}
+
+export function leafSemanticMarkerPosition(
+  leafId: number,
+  marker: number,
+): { line: number; col: number } | null {
+  return ghosttySemanticMarkerPosition(leafId, marker);
+}
+
+export function leafBufferCursorLine(leafId: number): number | null {
+  return ghosttyBufferCursorLineForLeaf(leafId);
+}
+
+export function leafCommandStatus(leafId: number): GhosttyCommandStatus | null {
+  return ghosttyCommandStatusForLeaf(leafId);
+}
+
+export function subscribeLeafEvents(
+  leafId: number,
+  listener: GhosttyLeafEventListener,
+): () => void {
+  return subscribeGhosttyLeafEvents(leafId, listener);
+}
+
+export function subscribeLeafOutput(
+  leafId: number,
+  listener: () => void,
+): () => void {
+  return subscribeGhosttyLeafOutput(leafId, listener);
 }
 
 export function interruptLeaf(leafId: number): void {
@@ -161,6 +228,7 @@ export function disposeSession(leafId: number): void {
   disposeGhosttySession(leafId);
   disposeGhosttyBlocks(leafId);
   forgetLeafPresentation(leafId);
+  clearAgentBridgeActivity(leafId);
 }
 
 function delay(milliseconds: number): Promise<void> {
