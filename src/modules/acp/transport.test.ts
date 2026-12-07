@@ -36,7 +36,7 @@ describe("spawnAcpProcess transport adapter", () => {
 
     const proc = await spawnAcpProcess({
       command: "npx",
-      args: ["-y", "@zed-industries/claude-code-acp"],
+      args: ["-y", "@agentclientprotocol/claude-agent-acp"],
       env: { FOO: "bar" },
       cwd: "/repo",
       workspace: { kind: "ssh", hostId: "h1" },
@@ -47,7 +47,7 @@ describe("spawnAcpProcess transport adapter", () => {
       "acp_spawn",
       expect.objectContaining({
         command: "npx",
-        args: ["-y", "@zed-industries/claude-code-acp"],
+        args: ["-y", "@agentclientprotocol/claude-agent-acp"],
         env: { FOO: "bar" },
         cwd: "/repo",
         workspace: { kind: "ssh", hostId: "h1" },

@@ -419,6 +419,9 @@ pub struct HostSessionFacts {
     pub home: Option<String>,
     /// Cached remote login shell (avoids ssh_login_shell spawn per call).
     pub login_shell: Option<String>,
+    /// Fingerprint of the shell-integration scripts last written to this
+    /// host; matching it lets a terminal open without the install RPC.
+    pub integration_digest: Option<String>,
     /// Whether persisted facts were already merged into this entry, so a
     /// later update is not overwritten by a stale on-disk snapshot.
     hydrated: bool,
@@ -435,6 +438,8 @@ struct PersistedFacts {
     login_shell: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    integration_digest: Option<String>,
 }
 
 #[derive(Default)]
@@ -510,6 +515,7 @@ impl SessionCache {
                 home: facts.home.clone(),
                 login_shell: facts.login_shell.clone(),
                 agent_version: facts.agent_version.clone(),
+                integration_digest: facts.integration_digest.clone(),
             },
         );
         self.flush(entries);
@@ -527,6 +533,9 @@ impl SessionCache {
                 }
                 if entry.login_shell.is_none() {
                     entry.login_shell = p.login_shell;
+                }
+                if entry.integration_digest.is_none() {
+                    entry.integration_digest = p.integration_digest;
                 }
                 if let Some(v) = p.agent_version {
                     // Only trust a persisted version that still satisfies the

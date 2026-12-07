@@ -28,7 +28,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import type { DynamicToolUIPart, ToolUIPart } from "ai";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 type ToolState = (ToolUIPart | DynamicToolUIPart)["state"];
 
@@ -172,6 +172,9 @@ type Props = {
   input?: unknown;
   output?: unknown;
   errorText?: string;
+  /** Tool calls the agent made inside this one (a subagent's steps). */
+  nested?: ReactNode;
+  nestedCount?: number;
 };
 
 export const AcpToolCard = memo(function AcpToolCard({
@@ -181,6 +184,8 @@ export const AcpToolCard = memo(function AcpToolCard({
   input,
   output,
   errorText,
+  nested,
+  nestedCount = 0,
 }: Props) {
   const acpIn = asAcpInput(input);
   const acpOut = asAcpOutput(output);
@@ -241,6 +246,7 @@ export const AcpToolCard = memo(function AcpToolCard({
     rawOutput !== null;
 
   const hasDetails =
+    nestedCount > 0 ||
     locations.length > 0 ||
     diffs.length > 0 ||
     contentText.length > 0 ||
@@ -270,6 +276,10 @@ export const AcpToolCard = memo(function AcpToolCard({
         {summary ? (
           <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
             {summary}
+          </span>
+        ) : nestedCount > 0 ? (
+          <span className="min-w-0 flex-1 truncate text-[12px] text-muted-foreground">
+            {nestedCount} {nestedCount === 1 ? "step" : "steps"}
           </span>
         ) : (
           <span className="flex-1" />
@@ -305,6 +315,7 @@ export const AcpToolCard = memo(function AcpToolCard({
       {hasDetails ? (
         <CollapsibleContent className="terax-collapsible-content">
           <div className="ml-2.5 mt-1 space-y-2 border-l border-border pl-3 pb-1">
+            {nested ? <div className="space-y-0.5">{nested}</div> : null}
             {locations.length > 0 ? (
               <div className="space-y-0.5 font-mono text-[11px] text-muted-foreground">
                 {locations.map((loc, idx) => (

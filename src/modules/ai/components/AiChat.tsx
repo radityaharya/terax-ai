@@ -382,6 +382,17 @@ const RenderedMessage = memo(function RenderedMessage({
     () => buildPartGroups(message.parts as AnyPart[]),
     [message.parts],
   );
+  const nestedByParent = useMemo(() => {
+    const map = new Map<string, AnyPart[]>();
+    for (const p of message.parts as AnyPart[]) {
+      const parent = subagentParentOf(p);
+      if (!parent) continue;
+      const list = map.get(parent);
+      if (list) list.push(p);
+      else map.set(parent, [p]);
+    }
+    return map;
+  }, [message.parts]);
 
   if (message.role === "user") {
     const rawText = message.parts
@@ -440,6 +451,7 @@ const RenderedMessage = memo(function RenderedMessage({
                   part={g.part}
                   onApproval={onApproval}
                   streaming={streaming && g.idx === lastTextIdx}
+                  nested={nestedByParent.get(partKey(g.part, g.idx))}
                 />
               </PartAppear>
             );
@@ -472,7 +484,20 @@ function partKey(p: AnyPart, idx: number): string {
   return `i-${idx}`;
 }
 
-function buildPartGroups(parts: AnyPart[]): Group[] {
+/** Id of the subagent (Task) call this ACP tool part ran inside, if any. */
+function subagentParentOf(p: AnyPart): string | undefined {
+  // A pending approval must stay visible at the top level, never folded away.
+  if ((p as { state?: string }).state === "approval-requested") return undefined;
+  const input = (p as { input?: { __acp?: boolean; parentToolCallId?: unknown } })
+    .input;
+  return input?.__acp && typeof input.parentToolCallId === "string"
+    ? input.parentToolCallId
+    : undefined;
+}
+
+function buildPartGroups(input: AnyPart[]): Group[] {
+  // Calls made inside a subagent render nested in its card, not inline in the turn.
+  const parts = input.filter((p) => !subagentParentOf(p));
   const out: Group[] = [];
   let run: { parts: AnyPart[]; startIdx: number } | null = null;
   const flushRun = () => {
@@ -665,10 +690,12 @@ const RenderedPart = memo(function RenderedPart({
   part,
   onApproval,
   streaming,
+  nested,
 }: {
   part: AnyPart;
   onApproval: (id: string, approved: boolean) => void;
   streaming: boolean;
+  nested?: AnyPart[];
 }) {
   if (part.type === "text") {
     return (
@@ -697,6 +724,7 @@ const RenderedPart = memo(function RenderedPart({
       <RenderedTool
         part={part as unknown as AnyToolPart}
         onApproval={onApproval}
+        nested={nested}
       />
     );
   }
@@ -707,9 +735,11 @@ const RenderedPart = memo(function RenderedPart({
 const RenderedTool = memo(function RenderedTool({
   part,
   onApproval,
+  nested,
 }: {
   part: AnyToolPart;
   onApproval: (id: string, approved: boolean) => void;
+  nested?: AnyPart[];
 }) {
   const toolName =
     part.type === "dynamic-tool"
@@ -735,6 +765,18 @@ const RenderedTool = memo(function RenderedTool({
         input={part.input}
         output={"output" in part ? part.output : undefined}
         errorText={"errorText" in part ? part.errorText : undefined}
+        nestedCount={nested?.length ?? 0}
+        nested={
+          nested && nested.length > 0
+            ? nested.map((child, i) => (
+                <RenderedTool
+                  key={partKey(child, i)}
+                  part={child as unknown as AnyToolPart}
+                  onApproval={onApproval}
+                />
+              ))
+            : undefined
+        }
       />
     );
   }

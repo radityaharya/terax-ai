@@ -40,11 +40,11 @@ describe("acp agent config store", () => {
       const by = Object.fromEntries(ACP_PRESETS.map((p) => [p.preset, p]));
       expect(by["claude-code"]).toMatchObject({
         command: "npx",
-        args: ["-y", "@zed-industries/claude-code-acp"],
+        args: ["-y", "@agentclientprotocol/claude-agent-acp"],
       });
       expect(by.codex).toMatchObject({
         command: "npx",
-        args: ["-y", "@zed-industries/codex-acp"],
+        args: ["-y", "@agentclientprotocol/codex-acp"],
       });
       expect(by.gemini).toMatchObject({
         command: "gemini",
@@ -63,7 +63,7 @@ describe("acp agent config store", () => {
     const a = acpAgentsStore.getState().add({
       name: "Codex",
       command: "npx",
-      args: ["-y", "@zed-industries/codex-acp"],
+      args: ["-y", "@agentclientprotocol/codex-acp"],
       env: {},
       enabled: true,
       preset: "codex",

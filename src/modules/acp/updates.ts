@@ -36,6 +36,8 @@ export type AcpToolInput = {
   diffs?: AcpToolDiff[];
   text?: string;
   terminalIds?: string[];
+  /** Set when the call ran inside a subagent (e.g. Claude Code's Task tool). */
+  parentToolCallId?: string;
 };
 
 export type AcpToolOutput = {
@@ -61,9 +63,17 @@ type ToolCallRecord = {
   locations: ToolCallLocation[];
   rawInput?: unknown;
   rawOutput?: unknown;
+  parentToolCallId?: string;
   emittedInput: boolean;
   settled: boolean;
 };
+
+/** Claude Code's adapter tags calls made inside a Task subagent with their parent's id. */
+export function parentToolCallId(meta: unknown): string | undefined {
+  const id = (meta as { claudeCode?: { parentToolUseId?: unknown } } | null | undefined)
+    ?.claudeCode?.parentToolUseId;
+  return typeof id === "string" && id ? id : undefined;
+}
 
 export function acpToolName(kind?: ToolKind | null): string {
   return `${ACP_TOOL_NAME_PREFIX}${kind ?? "other"}`;
@@ -149,6 +159,7 @@ function buildToolInput(rec: ToolCallRecord): AcpToolInput {
   if (diffs.length > 0) input.diffs = diffs;
   if (text) input.text = text;
   if (terminalIds.length > 0) input.terminalIds = terminalIds;
+  if (rec.parentToolCallId) input.parentToolCallId = rec.parentToolCallId;
   return input;
 }
 
@@ -440,6 +451,7 @@ export class AcpTurnMapper {
     if (tc.locations != null) rec.locations = [...tc.locations];
     if (tc.rawInput !== undefined) rec.rawInput = tc.rawInput;
     if (tc.rawOutput !== undefined) rec.rawOutput = tc.rawOutput;
+    rec.parentToolCallId ??= parentToolCallId(tc._meta);
     return rec;
   }
 
@@ -455,6 +467,7 @@ export class AcpTurnMapper {
     if (update.locations != null) rec.locations = [...update.locations];
     if (update.rawInput !== undefined) rec.rawInput = update.rawInput;
     if (update.rawOutput !== undefined) rec.rawOutput = update.rawOutput;
+    rec.parentToolCallId ??= parentToolCallId(update._meta);
     return rec;
   }
 }

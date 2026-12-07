@@ -613,6 +613,41 @@ async function ensureSession(opts: {
   }
 }
 
+const prewarming = new Map<string, Promise<void>>();
+
+/**
+ * Starts the agent process and its ACP session ahead of the first prompt so
+ * sending doesn't pay npx resolution + agent boot (~20 s for Claude Code over
+ * ssh). Idempotent; a failure is swallowed and resurfaces on the real send.
+ */
+export function prewarmAcpSession(opts: {
+  chatSessionId: string;
+  agentId: string;
+  getCwd: () => string | null;
+  getWorkspaceRoot: () => string | null;
+}): Promise<void> {
+  const agent = acpAgentsStore
+    .getState()
+    .agents.find((a) => a.id === opts.agentId);
+  if (!agent?.enabled || !agent.command.trim()) return Promise.resolve();
+  const inflight = prewarming.get(opts.chatSessionId);
+  if (inflight) return inflight;
+  const workspace = currentWorkspaceEnv();
+  const run = ensureSession({
+    chatSessionId: opts.chatSessionId,
+    agent,
+    workspace,
+    locationLabel: workspaceLocationLabel(workspace, useHostStore.getState().hosts),
+    getCwd: opts.getCwd,
+    getWorkspaceRoot: opts.getWorkspaceRoot,
+  })
+    .then(() => undefined)
+    .catch(() => undefined)
+    .finally(() => prewarming.delete(opts.chatSessionId));
+  prewarming.set(opts.chatSessionId, run);
+  return run;
+}
+
 export type RunAcpTurnOptions = {
   chatSessionId: string;
   agentId: string;
@@ -675,6 +710,8 @@ export function runAcpTurnStream(
       };
 
       try {
+        // Join a warm-up already in flight instead of spawning a second agent.
+        await prewarming.get(opts.chatSessionId);
         const ensured = await ensureSession({
           chatSessionId: opts.chatSessionId,
           agent,

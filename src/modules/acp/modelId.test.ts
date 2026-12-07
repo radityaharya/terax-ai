@@ -14,7 +14,7 @@ const makeAgent = (patch: Partial<AcpAgentConfig> = {}): AcpAgentConfig => ({
   id: "agent-1",
   name: "Claude Code",
   command: "npx",
-  args: ["-y", "@zed-industries/claude-code-acp"],
+  args: ["-y", "@agentclientprotocol/claude-agent-acp"],
   env: {},
   cwd: null,
   enabled: true,

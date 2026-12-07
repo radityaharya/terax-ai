@@ -154,12 +154,19 @@ fn ensure_inner(
             .home
             .ok_or_else(|| "could not resolve remote home".to_string())?,
     };
-    let shell_path = ssh
-        .session
-        .get(host_id)
+    let facts = ssh.session.get(host_id);
+    let shell_path = facts
         .login_shell
         .ok_or_else(|| "could not resolve remote login shell".to_string())?;
-    Ok(ensure_remote_integration(
+    // The scripts on the host are already current: skip the install RPC, which
+    // on a cold start costs a full ssh handshake before the terminal can open.
+    let digest = integration_digest(ShellKind::classify(&shell_path), &remote_root);
+    if facts.integration_digest.as_deref() == Some(digest.as_str()) {
+        if let Some(wiring) = integration_wiring(&shell_path, &remote_root) {
+            return Ok(wiring);
+        }
+    }
+    let integration = ensure_remote_integration(
         // Return the resolved shell too so the PTY spawn path doesn't
         // re-probe it (that was a duplicate ssh handshake per terminal).
         &ssh.rpc,
@@ -168,7 +175,48 @@ fn ensure_inner(
         &remote_bin,
         &remote_root,
         &shell_path,
-    ))
+    );
+    if !matches!(integration, SshIntegration::None | SshIntegration::Plain { .. }) {
+        ssh.session
+            .update(host_id, |f| f.integration_digest = Some(digest));
+    }
+    Ok(integration)
+}
+
+/// Stable fingerprint of what `ensure_remote_integration` writes for a shell
+/// and home: any script change in a new build yields a new digest.
+pub fn integration_digest(kind: ShellKind, remote_root: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let home = remote_root.trim_end_matches('/');
+    let base = format!("{home}/.cache/terax/shell-integration");
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    format!("{kind:?}").hash(&mut h);
+    for (path, content) in integration_files(kind, &base, home) {
+        path.hash(&mut h);
+        content.hash(&mut h);
+    }
+    format!("{:016x}", h.finish())
+}
+
+/// Launch wiring for scripts already installed under `remote_root`.
+fn integration_wiring(shell_path: &str, remote_root: &str) -> Option<SshIntegration> {
+    let base = format!(
+        "{}/.cache/terax/shell-integration",
+        remote_root.trim_end_matches('/')
+    );
+    let shell = shell_path.to_string();
+    match ShellKind::classify(shell_path) {
+        ShellKind::Zsh => Some(SshIntegration::Zsh {
+            zdotdir: format!("{base}/zsh"),
+            shell,
+        }),
+        ShellKind::Bash => Some(SshIntegration::Bash {
+            rcfile: format!("{base}/bash/bashrc"),
+            shell,
+        }),
+        ShellKind::Fish => Some(SshIntegration::Fish { shell }),
+        ShellKind::Other => None,
+    }
 }
 
 /// Installs the Terax shell-integration scripts on the remote host via one
@@ -271,6 +319,26 @@ pub fn host_by_id(host_id: &str) -> Result<SshHost, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn integration_digest_tracks_shell_and_home() {
+        let a = integration_digest(ShellKind::Zsh, "/home/a");
+        assert_eq!(a, integration_digest(ShellKind::Zsh, "/home/a/"));
+        assert_ne!(a, integration_digest(ShellKind::Bash, "/home/a"));
+        assert_ne!(a, integration_digest(ShellKind::Zsh, "/home/b"));
+    }
+
+    #[test]
+    fn cached_wiring_matches_what_the_install_returns() {
+        match integration_wiring("/usr/bin/zsh", "/home/a/") {
+            Some(SshIntegration::Zsh { zdotdir, shell }) => {
+                assert_eq!(zdotdir, "/home/a/.cache/terax/shell-integration/zsh");
+                assert_eq!(shell, "/usr/bin/zsh");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(integration_wiring("/bin/sh", "/home/a").is_none());
+    }
 
     #[test]
     fn classify_maps_known_shells() {

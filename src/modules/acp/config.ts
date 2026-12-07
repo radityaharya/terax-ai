@@ -31,15 +31,15 @@ export const ACP_PRESETS: Array<
     preset: "claude-code",
     name: "Claude Code",
     command: "npx",
-    args: ["-y", "@zed-industries/claude-code-acp"],
-    description: "Anthropic's coding agent, through the Zed ACP adapter.",
+    args: ["-y", "@agentclientprotocol/claude-agent-acp"],
+    description: "Anthropic's coding agent, through the official ACP adapter.",
   },
   {
     preset: "codex",
     name: "Codex",
     command: "npx",
-    args: ["-y", "@zed-industries/codex-acp"],
-    description: "OpenAI's Codex CLI, through the Zed ACP adapter.",
+    args: ["-y", "@agentclientprotocol/codex-acp"],
+    description: "OpenAI's Codex CLI, through the official ACP adapter.",
   },
   {
     preset: "gemini",
@@ -86,6 +86,19 @@ const PRESET_IDS: ReadonlySet<string> = new Set([
 const disk = new LazyStore(STORE_PATH, { defaults: {}, autoSave: 200 });
 const instanceId = Math.random().toString(36).slice(2);
 
+// The Zed-scoped adapters are deprecated; the old Claude one also drops a
+// subagent's report from the turn, which left the chat without a follow-up.
+const RENAMED_ADAPTERS: Record<string, string> = {
+  "@zed-industries/claude-code-acp": "@agentclientprotocol/claude-agent-acp",
+  "@zed-industries/codex-acp": "@agentclientprotocol/codex-acp",
+};
+
+export function migrateAdapterPackage(arg: string): string {
+  const at = arg.lastIndexOf("@");
+  const name = at > 0 ? arg.slice(0, at) : arg;
+  return RENAMED_ADAPTERS[name] ?? arg;
+}
+
 function sanitizeAgent(raw: unknown): AcpAgentConfig | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
@@ -104,7 +117,7 @@ function sanitizeAgent(raw: unknown): AcpAgentConfig | null {
     id: r.id,
     name: r.name,
     command: r.command,
-    args,
+    args: args.map(migrateAdapterPackage),
     env,
     cwd: typeof r.cwd === "string" && r.cwd ? r.cwd : null,
     enabled: r.enabled !== false,

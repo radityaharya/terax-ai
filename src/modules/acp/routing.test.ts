@@ -33,7 +33,7 @@ const claudeAgent: AcpAgentConfig = {
   id: "claude-1",
   name: "Claude Code",
   command: "npx",
-  args: ["-y", "@zed-industries/claude-code-acp"],
+  args: ["-y", "@agentclientprotocol/claude-agent-acp"],
   env: {},
   cwd: null,
   enabled: true,
