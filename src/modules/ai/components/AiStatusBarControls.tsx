@@ -132,11 +132,16 @@ export function ModelDropdown() {
     : undefined;
   const selectedEndpointId = endpointIdForSelection(selected);
   const currentEndpoint = endpoints.find((e) => e.id === selectedEndpointId);
-  const currentLabel = currentAcpAgent
+  const currentTitle = currentAcpAgent
     ? formatAcpAgentLabel(
         currentAcpAgent.name || currentAcpAgent.command,
         locationLabel,
       )
+    : null;
+  // In the composer the agent's own model/effort/mode pickers sit beside this
+  // one, so the trigger shows just the agent; the host stays in the tooltip.
+  const currentLabel = currentAcpAgent
+    ? currentAcpAgent.name || currentAcpAgent.command
     : modelIdForSelection(selected) ||
       currentEndpoint?.name ||
       "No model selected";
@@ -274,7 +279,7 @@ export function ModelDropdown() {
             "hover:bg-accent/60 hover:text-foreground",
             "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
           )}
-          title={`Model: ${currentLabel}`}
+          title={`Model: ${currentTitle ?? currentLabel}`}
         >
           <span className="min-w-0 truncate">{currentLabel}</span>
           <HugeiconsIcon

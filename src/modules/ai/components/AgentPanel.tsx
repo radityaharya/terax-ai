@@ -17,6 +17,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { acpAgentIdForSelection, isAcpModelId } from "@/modules/acp/modelId";
+import { useAcpSessionConfig } from "@/modules/acp/sessionConfig";
 import { usePreferencesStore } from "@/modules/settings/preferences";
 import { type UIMessage, useChat } from "@ai-sdk/react";
 import {
@@ -77,11 +78,15 @@ export function AgentPanel({ hasComposer, onConnect }: AgentPanelProps) {
   const closePanel = useChatStore((s) => s.closePanel);
   const sessionId = useChatStore((s) => s.activeSessionId);
   const selectedModelId = useChatStore((s) => s.selectedModelId);
+  // Present while the agent is up; when it exits this flips and we boot it again.
+  const agentLive = useAcpSessionConfig((s) =>
+    sessionId ? sessionId in s.bySession : false,
+  );
 
   // Boot the coding agent while the user types, not after they hit send.
   useEffect(() => {
     const agentId = acpAgentIdForSelection(selectedModelId);
-    if (!hasComposer || !sessionId || !agentId) return;
+    if (!hasComposer || !sessionId || !agentId || agentLive) return;
     const timer = window.setTimeout(() => {
       void import("@/modules/acp/client").then(({ prewarmAcpSession }) =>
         prewarmAcpSession({
@@ -93,7 +98,7 @@ export function AgentPanel({ hasComposer, onConnect }: AgentPanelProps) {
       );
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [hasComposer, sessionId, selectedModelId]);
+  }, [hasComposer, sessionId, selectedModelId, agentLive]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

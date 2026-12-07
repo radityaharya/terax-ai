@@ -6,7 +6,10 @@ import {
   StopCircleIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
+import { isAcpModelId } from "@/modules/acp/modelId";
+import { useChatStore } from "@/modules/ai/store/chatStore";
 import { useRef } from "react";
+import { AcpConfigPickers } from "./AcpConfigPickers";
 import { AgentSwitcher } from "./AgentSwitcher";
 import { AiComposerInput } from "./AiComposerInput";
 import { ModelDropdown } from "./AiStatusBarControls";
@@ -15,6 +18,10 @@ import { ChipsRow } from "./ChipsRow";
 export function AgentComposer() {
   const c = useComposer();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const sessionId = useChatStore((s) => s.activeSessionId);
+  // Terax's own personas don't apply to an external coding agent; its own
+  // model / effort / mode pickers take that slot instead.
+  const acpSelected = useChatStore((s) => isAcpModelId(s.selectedModelId));
 
   return (
     <div className="shrink-0 px-3 pb-3 pt-2">
@@ -59,8 +66,11 @@ export function AgentComposer() {
             >
               <HugeiconsIcon icon={Add01Icon} size={15} strokeWidth={1.75} />
             </Button>
-            <AgentSwitcher />
+            {acpSelected ? null : <AgentSwitcher />}
             <ModelDropdown />
+            {acpSelected && sessionId ? (
+              <AcpConfigPickers chatSessionId={sessionId} />
+            ) : null}
           </div>
           {c.isBusy ? (
             <Button

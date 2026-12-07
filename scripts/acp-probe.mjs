@@ -44,6 +44,13 @@ try {
       console.log(ms(), "INITIALIZED", JSON.stringify(init.agentCapabilities ?? {}).slice(0, 200));
       return ctx.buildSession(cwd).withSession(async (session) => {
         console.log(ms(), "SESSION", session.sessionId);
+        if (process.env.ACP_PROBE_CONFIG) {
+          const { writeFileSync } = await import("node:fs");
+          writeFileSync(
+            process.env.ACP_PROBE_CONFIG,
+            JSON.stringify(session.newSessionResponse ?? {}, null, 2),
+          );
+        }
         session.prompt([{ type: "text", text: prompt }]);
         for (;;) {
           const m = await session.nextUpdate();

@@ -207,6 +207,8 @@ function extractFailureText(rec: ToolCallRecord): string {
 export type AcpUpdateCallbacks = {
   onPlan?: (todos: Todo[]) => void;
   onStep?: (step: string | null) => void;
+  /** Raw `configOptions` from a `config_option_update` (e.g. the agent switched model). */
+  onConfigOptions?: (configOptions: unknown) => void;
 };
 
 /**
@@ -353,6 +355,11 @@ export class AcpTurnMapper {
           this.callbacks.onStep?.(rec.title);
         }
         this.emitToolState(rec, chunks);
+        break;
+      }
+
+      case "config_option_update": {
+        this.callbacks.onConfigOptions?.(update.configOptions);
         break;
       }
 

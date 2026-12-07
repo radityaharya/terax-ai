@@ -11,10 +11,21 @@ import {
 } from "@agentclientprotocol/sdk";
 import { invoke } from "@tauri-apps/api/core";
 import type { FinishReason, UIMessage, UIMessageChunk } from "ai";
-import { type AcpAgentConfig, acpAgentsStore } from "./config";
+import {
+  type AcpAgentConfig,
+  acpAgentsStore,
+  ensureAcpAgentsHydrated,
+} from "./config";
 import { registerAcpSessionKiller } from "./lifecycle";
 import { resolveTeraxMcpServer } from "./mcp";
 import { workspaceLocationLabel } from "./modelId";
+import {
+  normalizeConfigOptions,
+  orderConfigOptions,
+  pendingPreferences,
+  registerAcpConfigSetter,
+  useAcpSessionConfig,
+} from "./sessionConfig";
 import {
   cancelAcpPermission,
   cancelAcpPermissionsForSession,
@@ -79,8 +90,33 @@ function agentSpecFingerprint(agent: AcpAgentConfig): string {
   ]);
 }
 
+async function applyConfigOption(
+  managed: ManagedAcpSession,
+  configId: string,
+  value: string,
+): Promise<void> {
+  const res = await managed.connection.agent.request(
+    methods.agent.session.setConfigOption,
+    { sessionId: managed.activeSession.sessionId, configId, value },
+  );
+  useAcpSessionConfig
+    .getState()
+    .setOptions(
+      managed.chatSessionId,
+      orderConfigOptions(normalizeConfigOptions(res.configOptions)),
+    );
+}
+
+registerAcpConfigSetter(async (chatSessionId, configId, value) => {
+  const managed = sessions.get(chatSessionId);
+  if (!managed) throw new Error("The coding agent isn't running yet.");
+  await applyConfigOption(managed, configId, value);
+  useAcpSessionConfig.getState().remember(managed.agentId, configId, value);
+});
+
 function destroySession(chatSessionId: string): void {
   cancelAcpPermissionsForSession(chatSessionId);
+  useAcpSessionConfig.getState().clear(chatSessionId);
   const existing = sessions.get(chatSessionId);
   if (!existing) return;
   sessions.delete(chatSessionId);
@@ -588,6 +624,28 @@ async function ensureSession(opts: {
     managedRef = managed;
     sessions.set(opts.chatSessionId, managed);
 
+    // Model / effort / mode pickers come straight from the agent; re-apply the
+    // user's last choices for this agent so they survive new chats and restarts.
+    const configStore = useAcpSessionConfig.getState();
+    const initialConfig = orderConfigOptions(
+      normalizeConfigOptions(activeSession.newSessionResponse.configOptions),
+    );
+    configStore.setOptions(opts.chatSessionId, initialConfig);
+    for (const pref of pendingPreferences(
+      initialConfig,
+      configStore.preferred[opts.agent.id],
+    )) {
+      await applyConfigOption(managed, pref.configId, pref.value).catch(() => {});
+    }
+
+    // The agent process ending (ssh drop, crash, `exit`) retires the session
+    // even if the JSON-RPC stream didn't notice, so the panel can boot a new one.
+    void proc.exited.then(() => {
+      if (sessions.get(opts.chatSessionId) === managed) {
+        destroySession(opts.chatSessionId);
+      }
+    });
+
     void connection.closed.then(() => {
       if (sessions.get(opts.chatSessionId) === managed) {
         destroySession(opts.chatSessionId);
@@ -626,23 +684,31 @@ export function prewarmAcpSession(opts: {
   getCwd: () => string | null;
   getWorkspaceRoot: () => string | null;
 }): Promise<void> {
-  const agent = acpAgentsStore
-    .getState()
-    .agents.find((a) => a.id === opts.agentId);
-  if (!agent?.enabled || !agent.command.trim()) return Promise.resolve();
   const inflight = prewarming.get(opts.chatSessionId);
   if (inflight) return inflight;
-  const workspace = currentWorkspaceEnv();
-  const run = ensureSession({
-    chatSessionId: opts.chatSessionId,
-    agent,
-    workspace,
-    locationLabel: workspaceLocationLabel(workspace, useHostStore.getState().hosts),
-    getCwd: opts.getCwd,
-    getWorkspaceRoot: opts.getWorkspaceRoot,
-  })
+  const run = ensureAcpAgentsHydrated()
+    .then(() => {
+      const agent = acpAgentsStore
+        .getState()
+        .agents.find((a) => a.id === opts.agentId);
+      if (!agent?.enabled || !agent.command.trim()) return;
+      const workspace = currentWorkspaceEnv();
+      return ensureSession({
+        chatSessionId: opts.chatSessionId,
+        agent,
+        workspace,
+        locationLabel: workspaceLocationLabel(
+          workspace,
+          useHostStore.getState().hosts,
+        ),
+        getCwd: opts.getCwd,
+        getWorkspaceRoot: opts.getWorkspaceRoot,
+      });
+    })
     .then(() => undefined)
-    .catch(() => undefined)
+    .catch((err) => {
+      console.warn("[terax] acp prewarm failed:", err);
+    })
     .finally(() => prewarming.delete(opts.chatSessionId));
   prewarming.set(opts.chatSessionId, run);
   return run;
@@ -743,6 +809,13 @@ export function runAcpTurnStream(
         const mapper = new AcpTurnMapper({
           onPlan: opts.onPlan,
           onStep: opts.onStep,
+          onConfigOptions: (raw) =>
+            useAcpSessionConfig
+              .getState()
+              .setOptions(
+                opts.chatSessionId,
+                orderConfigOptions(normalizeConfigOptions(raw)),
+              ),
         });
 
         managed.activeTurn = {
