@@ -26,6 +26,9 @@ pub struct SshHost {
     pub color: Option<String>,
     #[serde(default)]
     pub agent_forward: bool,
+    /// Sidebar folder as a `/`-separated path (`Work/Production`); `None` is the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// Pinned iroh EndpointId (64 lowercase hex chars) for the P2P fallback
     /// transport. `None` means the host has no fallback armed: `ssh_rpc`
     /// only ever tries SSH for it. Unlike SSH host keys (which the real
@@ -51,6 +54,30 @@ pub struct SshHostInput {
     pub remote_root: Option<String>,
     pub color: Option<String>,
     pub agent_forward: Option<bool>,
+    pub folder: Option<String>,
+}
+
+/// Folders are display-only: a `/` path of non-empty segments, bounded so a
+/// crafted value can't build an absurd tree. Empty means "no folder".
+pub fn normalize_folder(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = raw else { return Ok(None) };
+    let segments: Vec<&str> = raw
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if segments.is_empty() {
+        return Ok(None);
+    }
+    if segments.len() > 6 {
+        return Err("folders can be at most 6 levels deep".into());
+    }
+    for s in &segments {
+        if s.chars().count() > 64 || s.chars().any(char::is_control) {
+            return Err("folder names must be 1-64 characters".into());
+        }
+    }
+    Ok(Some(segments.join("/")))
 }
 
 /// A host accent is stored as `#rrggbb` only. The value ends up in an inline
@@ -129,7 +156,9 @@ pub fn normalize_host_input(input: &SshHostInput) -> Result<SshHostFields, Strin
         }
     }
     let color = normalize_host_color(input.color.as_deref())?;
+    let folder = normalize_folder(input.folder.as_deref())?;
     Ok(SshHostFields {
+        folder,
         alias,
         user,
         hostname,
@@ -150,6 +179,7 @@ pub struct SshHostFields {
     pub remote_root: Option<String>,
     pub color: Option<String>,
     pub agent_forward: bool,
+    pub folder: Option<String>,
 }
 
 pub fn host_id_for(alias: &str) -> String {
@@ -188,6 +218,7 @@ pub fn imported_to_fields(imported: &ImportedHost, default_user: &str) -> SshHos
         remote_root: None,
         color: None,
         agent_forward: false,
+        folder: None,
     }
 }
 
@@ -358,7 +389,21 @@ mod tests {
             remote_root: None,
             color: None,
             agent_forward: None,
+            folder: None,
         }
+    }
+
+    #[test]
+    fn folder_paths_are_trimmed_and_bounded() {
+        assert_eq!(normalize_folder(None).unwrap(), None);
+        assert_eq!(normalize_folder(Some(" / ")).unwrap(), None);
+        assert_eq!(
+            normalize_folder(Some(" Work / /Production/ ")).unwrap().as_deref(),
+            Some("Work/Production")
+        );
+        assert!(normalize_folder(Some("a/b/c/d/e/f/g")).is_err());
+        assert!(normalize_folder(Some(&"x".repeat(65))).is_err());
+        assert!(normalize_folder(Some("a\u{7}b")).is_err());
     }
 
     #[test]
@@ -451,6 +496,7 @@ mod tests {
                 bound_space_id: None,
                 color: None,
                 agent_forward: false,
+                folder: None,
                 iroh_endpoint_id: None,
                 created_at_ms: 0,
                 updated_at_ms: 0,

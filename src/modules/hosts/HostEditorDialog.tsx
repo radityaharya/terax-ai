@@ -32,7 +32,7 @@ import {
   ZapIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { IrohPairDialog } from "./IrohPairDialog";
 import {
   HOST_COLOR_PALETTE,
@@ -40,7 +40,8 @@ import {
   hostIdSeed,
   suggestHostColor,
 } from "./lib/hostColor";
-import { disableIroh, saveHost } from "./lib/hostStore";
+import { disableIroh, saveHost, useHostStore } from "./lib/hostStore";
+import { listFolders, normalizeFolder } from "./lib/hostTree";
 import type { SshHost, SshHostInput } from "./lib/types";
 
 type Props = {
@@ -66,6 +67,10 @@ export function HostEditorDialog({ host, onOpenChange, onSaved }: Props) {
   const [port, setPort] = useState(String(host?.port ?? 22));
   const [identityFile, setIdentityFile] = useState(host?.identityFile ?? "");
   const [remoteRoot, setRemoteRoot] = useState(host?.remoteRoot ?? "");
+  const [folder, setFolder] = useState(host?.folder ?? "");
+  const folderListId = useId();
+  const allHosts = useHostStore((s) => s.hosts);
+  const knownFolders = useMemo(() => listFolders(allHosts), [allHosts]);
   const [color, setColor] = useState<string | null>(host?.color ?? null);
   const [agentForward, setAgentForward] = useState(host?.agentForward ?? false);
   const [advancedOpen, setAdvancedOpen] = useState(
@@ -94,6 +99,7 @@ export function HostEditorDialog({ host, onOpenChange, onSaved }: Props) {
     setIdentityFile(host?.identityFile ?? "");
     setRemoteRoot(host?.remoteRoot ?? "");
     setColor(host?.color ?? null);
+    setFolder(host?.folder ?? "");
     setAgentForward(host?.agentForward ?? false);
     setIrohEndpointId(host?.irohEndpointId ?? null);
     setAdvancedOpen(
@@ -128,6 +134,7 @@ export function HostEditorDialog({ host, onOpenChange, onSaved }: Props) {
       remoteRoot: remoteRoot.trim() || null,
       color,
       agentForward,
+      folder: normalizeFolder(folder) || null,
     };
     try {
       const saved = await saveHost(input);
@@ -208,6 +215,23 @@ export function HostEditorDialog({ host, onOpenChange, onSaved }: Props) {
                   />
                 </Field>
               </div>
+              <Field
+                label="Folder"
+                hint="Optional. Use / for subfolders, e.g. Work/Production."
+              >
+                <Input
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                  list={folderListId}
+                  placeholder="No folder"
+                  className={INPUT_CLASS}
+                />
+                <datalist id={folderListId}>
+                  {knownFolders.map((f) => (
+                    <option key={f} value={f} />
+                  ))}
+                </datalist>
+              </Field>
             </section>
 
             <section className="flex flex-col gap-3 border-t border-border pt-4">

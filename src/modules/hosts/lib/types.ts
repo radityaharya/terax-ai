@@ -11,6 +11,8 @@ export type SshHost = {
    *  from the host id (see `resolveHostColor`). */
   color?: string | null;
   agentForward: boolean;
+  /** Sidebar folder path, `/`-separated (`Work/Production`). Absent = root. */
+  folder?: string | null;
   /** Pinned iroh EndpointId (64 hex chars) for the P2P fallback transport.
    *  `null`/absent means no fallback armed: connections only ever try SSH. */
   irohEndpointId?: string | null;
@@ -28,6 +30,7 @@ export type SshHostInput = {
   remoteRoot?: string | null;
   color?: string | null;
   agentForward?: boolean | null;
+  folder?: string | null;
 };
 
 export type ImportedHost = {

@@ -6,6 +6,8 @@ import {
   ArrowRight01Icon,
   Cancel01Icon,
   Delete02Icon,
+  Folder01Icon,
+  FolderOpenIcon,
   PencilEdit02Icon,
   PlusSignIcon,
   Refresh01Icon,
@@ -22,6 +24,7 @@ import {
   refreshImported,
   useHostStore,
 } from "./lib/hostStore";
+import { type FolderNode, buildHostTree } from "./lib/hostTree";
 import { disconnectHost } from "./lib/idleDisconnect";
 import type { ImportedHost, SshHost } from "./lib/types";
 
@@ -71,6 +74,8 @@ export function HostsPanel({
       saved: matches.filter((h) => connections[h.id]?.state !== "online"),
     };
   }, [hosts, connections, query]);
+
+  const savedTree = useMemo(() => buildHostTree(saved), [saved]);
 
   const unimported = useMemo(() => {
     const rest = imported.filter(
@@ -163,7 +168,16 @@ export function HostsPanel({
             count={saved.length}
             forceOpen={query !== ""}
           >
-            {saved.map(renderRow)}
+            {savedTree.folders.map((f) => (
+              <FolderBranch
+                key={f.path}
+                node={f}
+                depth={0}
+                forceOpen={query !== ""}
+                renderRow={renderRow}
+              />
+            ))}
+            {savedTree.hosts.map(renderRow)}
           </HostGroup>
         )}
         {showImported && (
@@ -345,6 +359,77 @@ function HostGroup({
       </button>
       {open && <div className="flex flex-col gap-px">{children}</div>}
     </section>
+  );
+}
+
+function FolderBranch({
+  node,
+  depth,
+  forceOpen,
+  renderRow,
+}: {
+  node: FolderNode;
+  depth: number;
+  forceOpen: boolean;
+  renderRow: (host: SshHost) => ReactNode;
+}) {
+  const storageKey = `terax.hosts.folder.${node.path}`;
+  const [collapsed, setCollapsed] = useState(() =>
+    readFlag(storageKey, false),
+  );
+  const open = forceOpen || !collapsed;
+  const toggle = () =>
+    setCollapsed((v) => {
+      try {
+        localStorage.setItem(storageKey, v ? "0" : "1");
+      } catch {}
+      return !v;
+    });
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        className="flex h-8 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13px] font-medium text-foreground/90 outline-none transition-colors hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-primary/40"
+      >
+        <HugeiconsIcon
+          icon={open ? ArrowDown01Icon : ArrowRight01Icon}
+          size={12}
+          strokeWidth={2}
+          className="shrink-0 text-muted-foreground"
+        />
+        <HugeiconsIcon
+          icon={open ? FolderOpenIcon : Folder01Icon}
+          size={15}
+          strokeWidth={1.75}
+          className="shrink-0 text-muted-foreground"
+        />
+        <span className="truncate">{node.name}</span>
+        <span className="ml-auto pl-2 text-xs font-normal tabular-nums text-muted-foreground/80">
+          {node.total}
+        </span>
+      </button>
+      {open && (
+        <div className="flex flex-col gap-px">
+          {node.folders.map((f) => (
+            <FolderBranch
+              key={f.path}
+              node={f}
+              depth={depth + 1}
+              forceOpen={forceOpen}
+              renderRow={renderRow}
+            />
+          ))}
+          {node.hosts.map((h) => (
+            <div key={h.id} style={{ paddingLeft: (depth + 1) * 14 }}>
+              {renderRow(h)}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

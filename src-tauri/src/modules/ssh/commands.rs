@@ -60,6 +60,7 @@ pub async fn ssh_save_host(
         bound_space_id: bound,
         color: fields.color,
         agent_forward: fields.agent_forward,
+        folder: fields.folder,
         iroh_endpoint_id,
         created_at_ms: created,
         updated_at_ms: now,
@@ -160,6 +161,7 @@ pub async fn ssh_import_host(
         remote_root: None,
         color: None,
         agent_forward: Some(false),
+        folder: None,
     })
     .await
 }
