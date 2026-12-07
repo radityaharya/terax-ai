@@ -167,6 +167,18 @@ pub fn login_shell(path: &str) -> LoginShell {
     }
 }
 
+/// Extends PATH with the fallback dirs and every nvm node `bin`. The nvm glob
+/// is expanded by `sh` inside single quotes: zsh's NOMATCH aborts on an
+/// unmatched `*` even inside `$(ls ...)`, which killed the launch on any host
+/// without nvm (e.g. `zsh:1: no matches found: .../.nvm/versions/node/*/bin`).
+fn posix_path_prelude(dirs: &str) -> String {
+    format!(
+        "PATH=\"$PATH:{dirs}\"; \
+         PATH=\"$PATH$(sh -c 'for d in \"$HOME\"/.nvm/versions/node/*/bin; do [ -d \"$d\" ] && printf :%s \"$d\"; done' 2>/dev/null)\"; \
+         export PATH; "
+    )
+}
+
 /// The program line run inside the login shell: extend PATH, enter `cwd`,
 /// then `exec` the agent so no wrapper shell stays between ssh and it.
 pub fn exec_script(
@@ -179,10 +191,8 @@ pub fn exec_script(
     let mut script = String::new();
     match flavor {
         ShellFlavor::Posix => {
-            script.push_str(&format!(
-                // zsh aborts on an unmatched glob (NOMATCH); `ls -d` keeps it a no-op in every POSIX shell.
-                "PATH=\"$PATH:{dirs}\"; for d in $(ls -d \"$HOME\"/.nvm/versions/node/*/bin 2>/dev/null); do PATH=\"$PATH:$d\"; done; export PATH; "
-            ));
+            script.push_str(&posix_path_prelude(&dirs));
+
             if let Some(cwd) = cwd {
                 script.push_str(&format!("cd {} && ", shell_quote(cwd)));
             }
@@ -433,9 +443,8 @@ pub fn remote_command_with_socket_cleanup(
     let mut script = String::new();
     match shell.flavor {
         ShellFlavor::Posix => {
-            script.push_str(&format!(
-                "PATH=\"$PATH:{dirs}\"; for d in $(ls -d \"$HOME\"/.nvm/versions/node/*/bin 2>/dev/null); do PATH=\"$PATH:$d\"; done; export PATH; "
-            ));
+            script.push_str(&posix_path_prelude(&dirs));
+
             script.push_str(&format!(
                 "trap 'rm -f {sock} 2>/dev/null || true' EXIT HUP INT TERM; "
             ));
@@ -553,6 +562,20 @@ pub fn exit_reason(
             "`{command}` was not found on {alias}. The agent command runs on the host: install it there or change the command in Settings."
         ));
     }
+    // npm's registry on the host lacks a version the agent package depends on
+    // (typically a company mirror lagging npmjs.org).
+    if lower.contains("etarget") || lower.contains("no matching version found") {
+        let pkg = stderr_tail
+            .split("No matching version found for ")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .map(|p| p.trim_end_matches('.'))
+            .unwrap_or("a dependency");
+        return Some(format!(
+            "npm on {alias} couldn't install {pkg}: its registry doesn't have that version yet (often a company mirror behind npmjs.org). \
+             Point npm on {alias} at a registry that has it, or add `NPM_CONFIG_REGISTRY=https://registry.npmjs.org/` to this agent's environment in Settings → Providers."
+        ));
+    }
     if code == Some(255) && !got_output {
         return Some(format!(
             "ssh could not open a non-interactive session to {alias}. If it needs a password or 2FA, connect to {alias} in a terminal tab first."
@@ -638,12 +661,37 @@ mod tests {
         assert!(!script.contains("exec env"));
     }
 
-    // zsh's NOMATCH turned an unmatched nvm glob into a fatal error on hosts without nvm.
+    // zsh's NOMATCH turned an unmatched nvm glob into a fatal error on hosts
+    // without nvm, even inside `$(ls ...)`. The glob must only ever reach `sh`.
     #[test]
-    fn nvm_glob_cannot_abort_zsh_when_unmatched() {
+    fn nvm_glob_is_only_expanded_by_sh() {
         let script = exec_script(ShellFlavor::Posix, None, &[], &argv(&["opencode", "acp"]));
-        assert!(script.contains("$(ls -d \"$HOME\"/.nvm/versions/node/*/bin 2>/dev/null)"));
-        assert!(!script.contains("in \"$HOME\"/.nvm"));
+        assert!(script.contains("sh -c 'for d in \"$HOME\"/.nvm/versions/node/*/bin;"));
+        assert!(!script.contains("ls -d"));
+    }
+
+    /// Runs the real prelude under zsh and bash with an empty `$HOME`, i.e. no
+    /// nvm. Skips where the shell isn't installed (Windows CI, minimal images).
+    #[cfg(unix)]
+    #[test]
+    fn prelude_survives_zsh_and_bash_without_nvm() {
+        let home = tempfile::tempdir().expect("tempdir");
+        let script = format!("{}echo prelude-ok", posix_path_prelude("/x"));
+        for shell in ["zsh", "bash", "sh"] {
+            let Ok(out) = std::process::Command::new(shell)
+                .args(["-c", &script])
+                .env("HOME", home.path())
+                .output()
+            else {
+                continue;
+            };
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("prelude-ok"),
+                "{shell} failed: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
     }
 
     #[test]
@@ -779,6 +827,16 @@ mod tests {
             },
         );
         assert!(direct.contains("terminal tab"));
+    }
+
+    #[test]
+    fn npm_registry_missing_a_version_is_explained() {
+        let loc = Location::Ssh { alias: "appdev".into() };
+        // Verbatim tail from a host whose company npm mirror lags npmjs.org.
+        let tail = "npm error code ETARGET\nnpm error notarget No matching version found for @anthropic-ai/claude-agent-sdk@0.3.333.\nnpm error notarget In most cases you or one of your dependencies are requesting";
+        let msg = exit_reason(&loc, "npx", Some(1), false, tail).unwrap();
+        assert!(msg.contains("@anthropic-ai/claude-agent-sdk@0.3.333"));
+        assert!(msg.contains("NPM_CONFIG_REGISTRY=https://registry.npmjs.org/"));
     }
 
     #[test]
